@@ -15,6 +15,7 @@ class LeadFilterQuery
      * @return array{
      *     search: string,
      *     campaign_id: string,
+     *     campaign_ids: array<int, int>,
      *     status: string,
      *     wa_only: bool,
      *     wa_filter: string,
@@ -28,6 +29,7 @@ class LeadFilterQuery
     {
         $status = (string) $request->string('status', 'all');
         $campaignId = $request->input('campaign_id', '');
+        $campaignIds = self::parseIdList($request->input('campaign_ids', []));
         $waFilter = (string) $request->string('wa_filter', '');
         $waOnly = $request->boolean('wa_only');
 
@@ -50,6 +52,7 @@ class LeadFilterQuery
         return [
             'search' => (string) $request->string('search', ''),
             'campaign_id' => $campaignId !== '' && is_numeric($campaignId) ? (string) $campaignId : '',
+            'campaign_ids' => $campaignIds,
             'status' => in_array($status, ['cold', 'warm', 'hot'], true) ? $status : 'all',
             'wa_only' => $waFilter === 'ready',
             'wa_filter' => $waFilter,
@@ -61,11 +64,37 @@ class LeadFilterQuery
     }
 
     /**
+     * Parse single or array campaign IDs into unique positive integers.
+     *
+     * @return array<int, int>
+     */
+    private static function parseIdList(mixed $raw): array
+    {
+        if (is_string($raw)) {
+            $raw = $raw === '' ? [] : explode(',', $raw);
+        }
+
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $ids = [];
+        foreach ($raw as $value) {
+            if (is_numeric($value) && (int) $value > 0) {
+                $ids[] = (int) $value;
+            }
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    /**
      * Build a filtered Lead query scoped to the given user.
      *
      * @param  array{
      *     search?: ?string,
      *     campaign_id?: mixed,
+     *     campaign_ids?: array<int, int>,
      *     status?: ?string,
      *     wa_only?: mixed,
      *     wa_filter?: ?string,
@@ -91,8 +120,11 @@ class LeadFilterQuery
             });
         }
 
+        $campaignIds = $filters['campaign_ids'] ?? [];
         $campaignId = $filters['campaign_id'] ?? null;
-        if ($campaignId !== null && $campaignId !== '' && is_numeric($campaignId)) {
+        if (is_array($campaignIds) && $campaignIds !== []) {
+            $query->whereIn('campaign_id', $campaignIds);
+        } elseif ($campaignId !== null && $campaignId !== '' && is_numeric($campaignId)) {
             $query->where('campaign_id', (int) $campaignId);
         }
 

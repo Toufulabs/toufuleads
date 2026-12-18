@@ -145,6 +145,7 @@ class ApiV1Test extends TestCase
                     'phone_raw' => '0812-3456-7890',
                     'website' => 'https://example.com',
                     'google_maps_url' => 'https://www.google.com/maps/place/?q=place_id:ChIJ_NEW_MOBILE',
+                    'photo_url' => 'https://lh5.googleusercontent.com/p/AF1QipTest=w480-h320-k-no',
                     'rating' => 4.7,
                     'reviews_count' => 320,
                     'scraped_at' => '2026-12-16T13:12:00Z',
@@ -153,6 +154,7 @@ class ApiV1Test extends TestCase
                     'place_id' => 'ChIJ_NEW_LANDLINE',
                     'name' => 'Kantor Pusat',
                     'phone_raw' => '(021) 555-1234',
+                    'photo_url' => 'javascript:alert(1)',
                 ],
                 [
                     'place_id' => 'ChIJ_NEW_MOBILE',
@@ -183,6 +185,7 @@ class ApiV1Test extends TestCase
             'place_id' => 'ChIJ_NEW_MOBILE',
             'phone_raw' => '0812-3456-7890',
             'phone_wa' => '6281234567890',
+            'photo_url' => 'https://lh5.googleusercontent.com/p/AF1QipTest=w480-h320-k-no',
             'status' => 'cold',
             'reviews_count' => 320,
         ]);
@@ -193,6 +196,7 @@ class ApiV1Test extends TestCase
             'place_id' => 'ChIJ_NEW_LANDLINE',
             'phone_raw' => '(021) 555-1234',
             'phone_wa' => null,
+            'photo_url' => null,
             'status' => 'cold',
             'reviews_count' => 0,
         ]);
@@ -297,5 +301,129 @@ class ApiV1Test extends TestCase
             ->getJson('/api/v1/user/verify');
 
         $this->assertNull($disallowed->headers->get('Access-Control-Allow-Origin'));
+    }
+
+    public function test_place_ids_endpoint_returns_user_and_campaign_place_ids_with_ownership_check(): void
+    {
+        $user = User::factory()->create();
+        $otherUser = User::factory()->create();
+
+        $campaignOne = Campaign::create(['user_id' => $user->id, 'name' => 'Bandung']);
+        $campaignTwo = Campaign::create(['user_id' => $user->id, 'name' => 'Sumedang']);
+        $foreignCampaign = Campaign::create(['user_id' => $otherUser->id, 'name' => 'Foreign']);
+
+        Lead::create([
+            'user_id' => $user->id,
+            'campaign_id' => $campaignOne->id,
+            'place_id' => 'ChIJ_BDG_1',
+            'name' => 'Kopi BDG',
+        ]);
+        Lead::create([
+            'user_id' => $user->id,
+            'campaign_id' => $campaignTwo->id,
+            'place_id' => 'ChIJ_SMD_1',
+            'name' => 'Kopi SMD',
+        ]);
+        Lead::create([
+            'user_id' => $otherUser->id,
+            'campaign_id' => $foreignCampaign->id,
+            'place_id' => 'ChIJ_OTHER_1',
+            'name' => 'Kopi Foreign',
+        ]);
+
+        Sanctum::actingAs($user);
+
+        $this->getJson("/api/v1/leads/place-ids?campaign_id={$campaignOne->id}")
+            ->assertOk()
+            ->assertJsonPath('user_place_ids', ['ChIJ_BDG_1', 'ChIJ_SMD_1'])
+            ->assertJsonPath('campaign_place_ids', ['ChIJ_BDG_1']);
+
+        $this->getJson("/api/v1/leads/place-ids?campaign_id={$foreignCampaign->id}")
+            ->assertForbidden();
+    }
+
+    public function test_batch_update_existing_only_updates_metadata_without_inserting_new_or_overwriting_crm_fields(): void
+    {
+        $user = User::factory()->create();
+        $campaignOne = Campaign::create(['user_id' => $user->id, 'name' => 'Coffee Bandung']);
+        $campaignTwo = Campaign::create(['user_id' => $user->id, 'name' => 'Coffee Sumedang']);
+
+        $targetLead = Lead::create([
+            'user_id' => $user->id,
+            'campaign_id' => $campaignOne->id,
+            'place_id' => 'ChIJ_EXIST_1',
+            'name' => 'Old Cafe Name',
+            'rating' => 4.2,
+            'reviews_count' => 50,
+            'status' => 'hot',
+            'notes' => 'Already pitched owner',
+        ]);
+
+        $otherCampaignLead = Lead::create([
+            'user_id' => $user->id,
+            'campaign_id' => $campaignTwo->id,
+            'place_id' => 'ChIJ_OTHER_CAMP',
+            'name' => 'Sumedang Cafe',
+            'rating' => 4.0,
+        ]);
+
+        Sanctum::actingAs($user);
+
+        $response = $this->postJson('/api/v1/leads/batch', [
+            'campaign_id' => $campaignOne->id,
+            'mode' => 'update_existing_only',
+            'leads' => [
+                [
+                    'place_id' => 'ChIJ_EXIST_1',
+                    'name' => 'Updated Cafe Name',
+                    'phone_raw' => '0812-9999-8888',
+                    'website' => 'https://updatedcafe.id',
+                    'photo_url' => 'https://lh5.googleusercontent.com/p/AF1QipUpdated=w480-h320-k-no',
+                    'rating' => 4.9,
+                    'reviews_count' => 240,
+                    'scraped_at' => '2026-12-18T12:00:00Z',
+                ],
+                [
+                    'place_id' => 'ChIJ_BRAND_NEW',
+                    'name' => 'Brand New Place Should Not Insert',
+                    'phone_raw' => '0813-1111-2222',
+                ],
+                [
+                    'place_id' => 'ChIJ_OTHER_CAMP',
+                    'name' => 'Should Not Cross Campaign',
+                    'rating' => 5.0,
+                ],
+            ],
+        ]);
+
+        $response->assertOk()
+            ->assertExactJson([
+                'campaign_id' => $campaignOne->id,
+                'mode' => 'update_existing_only',
+                'summary' => [
+                    'received' => 3,
+                    'inserted' => 0,
+                    'updated' => 1,
+                    'new_skipped' => 2,
+                ],
+            ]);
+
+        $targetLead->refresh();
+        $this->assertSame('Updated Cafe Name', $targetLead->name);
+        $this->assertSame('6281299998888', $targetLead->phone_wa);
+        $this->assertSame('real', $targetLead->website_type);
+        $this->assertSame('https://lh5.googleusercontent.com/p/AF1QipUpdated=w480-h320-k-no', $targetLead->photo_url);
+        $this->assertSame(4.9, $targetLead->rating);
+        $this->assertSame(240, $targetLead->reviews_count);
+        // CRM state must remain untouched
+        $this->assertSame('hot', $targetLead->status);
+        $this->assertSame('Already pitched owner', $targetLead->notes);
+
+        $otherCampaignLead->refresh();
+        $this->assertSame('Sumedang Cafe', $otherCampaignLead->name);
+        $this->assertSame(4.0, $otherCampaignLead->rating);
+
+        $this->assertDatabaseMissing('leads', ['place_id' => 'ChIJ_BRAND_NEW']);
+        $this->assertDatabaseCount('leads', 2);
     }
 }

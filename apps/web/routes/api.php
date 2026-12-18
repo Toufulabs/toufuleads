@@ -13,5 +13,6 @@ Route::get('/user', function (Request $request) {
 Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
     Route::get('/user/verify', VerifyUserController::class);
     Route::post('/campaigns', [CampaignController::class, 'store']);
+    Route::get('/leads/place-ids', [LeadBatchController::class, 'placeIds']);
     Route::post('/leads/batch', [LeadBatchController::class, 'store']);
 });

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web;
 use App\Http\Controllers\Controller;
 use App\Models\Campaign;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -37,7 +38,7 @@ class CampaignController extends Controller
     /**
      * Store a newly created campaign from the web UI.
      */
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request): RedirectResponse|JsonResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -52,6 +53,21 @@ class CampaignController extends Controller
             'location' => $validated['location'] ?? null,
             'status' => 'active',
         ]);
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'campaign' => [
+                    'id' => $campaign->id,
+                    'name' => $campaign->name,
+                    'keyword' => $campaign->keyword,
+                    'location' => $campaign->location,
+                    'status' => $campaign->status,
+                ],
+                'redirect_url' => ! empty($validated['open_in_dashboard'])
+                    ? route('dashboard', ['campaign_id' => $campaign->id])
+                    : null,
+            ], 201);
+        }
 
         if (! empty($validated['open_in_dashboard'])) {
             return redirect()->route('dashboard', ['campaign_id' => $campaign->id]);

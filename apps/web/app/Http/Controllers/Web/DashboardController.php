@@ -31,12 +31,19 @@ class DashboardController extends Controller
             ->paginate(25)
             ->withQueryString();
 
-        $pipelineLeads = $view === 'pipeline'
-            ? LeadFilterQuery::applySort(
-                LeadFilterQuery::forUser($user, [...$filters, 'status' => 'all'])->with('campaign:id,name'),
-                $filters['sort'],
-            )->limit(120)->get()
-            : [];
+        $pipelineLeads = [];
+        if ($view === 'pipeline') {
+            $pipelineQuery = LeadFilterQuery::forUser($user, [...$filters, 'status' => 'all'])
+                ->with('campaign:id,name');
+
+            if ($filters['sort'] === 'newest') {
+                $pipelineQuery->orderByRaw('pipeline_position IS NULL ASC, pipeline_position ASC, id DESC');
+            } else {
+                LeadFilterQuery::applySort($pipelineQuery, $filters['sort']);
+            }
+
+            $pipelineLeads = $pipelineQuery->limit(120)->get();
+        }
 
         $queueLeads = $view === 'queue'
             ? LeadFilterQuery::applySort(

@@ -3,6 +3,7 @@ import { router } from '@inertiajs/react';
 import { Check, Plus, Star, Trash2 } from 'lucide-react';
 import { LiquidGlassButton } from './LiquidGlassButton';
 import { DEFAULT_WA_TEMPLATE, formatWaMessage } from './WhatsAppTemplateHelper';
+import useAnimatedPresence from '../hooks/useAnimatedPresence';
 import { useLocale } from '../i18n/LocaleContext';
 
 export default function WaTemplateManager({
@@ -18,6 +19,8 @@ export default function WaTemplateManager({
     const [bodyDraft, setBodyDraft] = useState('');
     const [saving, setSaving] = useState(false);
     const [savedFlash, setSavedFlash] = useState(false);
+    const [confirmDelete, setConfirmDelete] = useState(false);
+    const { mounted: popoverMounted, closing: popoverClosing } = useAnimatedPresence(open, 150);
 
     const containerRef = useRef(null);
 
@@ -39,6 +42,7 @@ export default function WaTemplateManager({
     }, [open]);
 
     useEffect(() => {
+        setConfirmDelete(false);
         if (creatingNew) return;
         setNameDraft(activeTemplate?.name || '');
         setBodyDraft(activeTemplate?.body || DEFAULT_WA_TEMPLATE);
@@ -102,10 +106,15 @@ export default function WaTemplateManager({
 
     const handleDelete = () => {
         if (!activeTemplate || waTemplates.length <= 1) return;
+        if (!confirmDelete) {
+            setConfirmDelete(true);
+            return;
+        }
         router.delete(`/wa-templates/${activeTemplate.id}`, {
             preserveScroll: true,
             preserveState: true,
             onSuccess: () => {
+                setConfirmDelete(false);
                 const remaining = waTemplates.find((tpl) => tpl.id !== activeTemplate.id);
                 if (remaining && onSelectTemplate) {
                     onSelectTemplate(remaining.id);
@@ -124,8 +133,14 @@ export default function WaTemplateManager({
                 <span>{t.templates.buttonLabel}</span>
             </LiquidGlassButton>
 
-            {open && (
-                <div className="fixed inset-x-4 top-20 z-50 max-h-[80vh] overflow-y-auto rounded-[26px] border border-black/[0.07] bg-white p-5 text-left shadow-[0_26px_60px_rgba(0,0,0,0.14)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-3 sm:max-h-none sm:w-[380px] sm:overflow-visible">
+            {popoverMounted && (
+                <div
+                    className={`fixed inset-x-4 top-20 z-50 max-h-[80vh] overflow-y-auto rounded-[26px] border border-black/[0.07] bg-white p-5 text-left shadow-[0_26px_60px_rgba(0,0,0,0.14)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-3 sm:max-h-none sm:w-[380px] sm:overflow-visible origin-top-right will-change-transform ${
+                        popoverClosing
+                            ? 'animate-popover-out pointer-events-none'
+                            : 'animate-popover-in pointer-events-auto'
+                    }`}
+                >
                     <div className="mb-3 flex flex-wrap items-center gap-1.5">
                         {waTemplates.map((tpl) => {
                             const selected = !creatingNew && activeTemplate?.id === tpl.id;
@@ -218,9 +233,14 @@ export default function WaTemplateManager({
                                         type="button"
                                         onClick={handleDelete}
                                         title={t.common.delete}
-                                        className="rounded-full p-1 text-[#9A9A9A] hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
+                                        className={`inline-flex items-center gap-1 rounded-full text-[11px] transition-all cursor-pointer ${
+                                            confirmDelete
+                                                ? 'bg-rose-600 px-2.5 py-1 font-medium text-white'
+                                                : 'p-1 text-[#9A9A9A] hover:bg-rose-50 hover:text-rose-600'
+                                        }`}
                                     >
                                         <Trash2 className="h-3.5 w-3.5" />
+                                        {confirmDelete && <span>{t.common.confirm}</span>}
                                     </button>
                                 )}
                             </div>

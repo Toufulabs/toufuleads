@@ -61,6 +61,8 @@ export function LeadInspectorPanel({
     const [categoryDraft, setCategoryDraft] = useState('');
     const [savingContact, setSavingContact] = useState(false);
     const [editingFollowUp, setEditingFollowUp] = useState(false);
+    const [photoFailed, setPhotoFailed] = useState(false);
+    const [confirmDelete, setConfirmDelete] = useState(false);
 
     useEffect(() => {
         setNotes(lead?.notes ?? '');
@@ -68,10 +70,12 @@ export function LeadInspectorPanel({
         setCopiedWa(false);
         setEditingContact(false);
         setEditingFollowUp(false);
+        setPhotoFailed(false);
+        setConfirmDelete(false);
         setPhoneDraft(lead?.phone_raw ?? lead?.phone_wa ?? '');
         setWebsiteDraft(lead?.website ?? '');
         setCategoryDraft(lead?.category ?? '');
-    }, [lead?.id, lead?.notes, lead?.phone_raw, lead?.phone_wa, lead?.website, lead?.category]);
+    }, [lead?.id, lead?.notes, lead?.phone_raw, lead?.phone_wa, lead?.website, lead?.category, lead?.photo_url]);
 
     if (!lead) {
         return (
@@ -155,9 +159,14 @@ export function LeadInspectorPanel({
     };
 
     const handleDelete = () => {
+        if (!confirmDelete) {
+            setConfirmDelete(true);
+            return;
+        }
         router.delete(`/leads/${lead.id}`, {
             preserveScroll: true,
             onSuccess: () => {
+                setConfirmDelete(false);
                 if (onDeleted) onDeleted(lead.id);
                 else if (onClose) onClose();
             },
@@ -183,6 +192,20 @@ export function LeadInspectorPanel({
 
     return (
         <div className="flex flex-col">
+            {lead.photo_url && !photoFailed && (
+                <div className="mb-4 h-36 w-full overflow-hidden rounded-2xl border border-black/[0.05] bg-zinc-100">
+                    <img
+                        src={lead.photo_url}
+                        alt={lead.name}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        onError={() => setPhotoFailed(true)}
+                        className="h-full w-full object-cover"
+                    />
+                </div>
+            )}
+
             <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                     <h2 className="font-serif text-[25px] leading-[1.12] tracking-[-0.015em] text-[#191919]">
@@ -495,10 +518,14 @@ export function LeadInspectorPanel({
                     <button
                         type="button"
                         onClick={handleDelete}
-                        className="inline-flex items-center gap-1 text-[11px] text-[#9A9A9A] hover:text-rose-600 transition-colors cursor-pointer"
+                        className={`inline-flex items-center gap-1 rounded-full text-[11px] transition-all cursor-pointer ${
+                            confirmDelete
+                                ? 'bg-rose-600 px-3 py-1 font-medium text-white shadow-2xs'
+                                : 'text-[#9A9A9A] hover:text-rose-600'
+                        }`}
                     >
                         <Trash2 className="h-3 w-3" />
-                        <span>{t.common.delete}</span>
+                        <span>{confirmDelete ? t.inspector.confirmDelete : t.common.delete}</span>
                     </button>
 
                     <div className="flex items-center gap-2.5">
@@ -530,6 +557,36 @@ export default function LeadDrawer({
     selectedTemplateId = null,
     onSelectTemplate = null,
 }) {
+    const [mountedLead, setMountedLead] = useState(lead);
+    const [visible, setVisible] = useState(Boolean(lead));
+
+    useEffect(() => {
+        if (lead) {
+            setMountedLead(lead);
+            return undefined;
+        }
+
+        setVisible(false);
+        const timer = setTimeout(() => setMountedLead(null), 350);
+        return () => clearTimeout(timer);
+    }, [lead]);
+
+    useEffect(() => {
+        if (!mountedLead || !lead) return undefined;
+
+        let raf2 = 0;
+        const raf1 = requestAnimationFrame(() => {
+            raf2 = requestAnimationFrame(() => {
+                setVisible(true);
+            });
+        });
+
+        return () => {
+            cancelAnimationFrame(raf1);
+            cancelAnimationFrame(raf2);
+        };
+    }, [mountedLead, lead]);
+
     useEffect(() => {
         if (!lead) return undefined;
         const onKeyDown = (event) => {
@@ -552,18 +609,28 @@ export default function LeadDrawer({
         return () => document.removeEventListener('keydown', onKeyDown);
     }, [lead, onClose, onPrev, onNext, hasPrev, hasNext]);
 
-    if (!lead) return null;
+    if (!mountedLead) return null;
 
     return (
-        <div className="fixed inset-0 z-50 flex justify-end">
+        <div
+            className={`fixed inset-0 z-50 flex justify-end ${
+                visible ? 'pointer-events-auto' : 'pointer-events-none'
+            }`}
+        >
             <div
-                className="fixed inset-0 bg-zinc-950/15 backdrop-blur-[2px] transition-opacity"
+                className={`fixed inset-0 bg-zinc-950/15 backdrop-blur-[2px] transition-opacity duration-300 ease-out ${
+                    visible ? 'opacity-100' : 'opacity-0'
+                }`}
                 onClick={onClose}
             />
 
-            <aside className="relative z-50 flex h-full w-full max-w-md flex-col overflow-y-auto border-l border-black/[0.06] bg-white p-6 sm:rounded-l-[30px] sm:p-7 shadow-[-20px_0_60px_rgba(0,0,0,0.08)]">
+            <aside
+                className={`wabi-scroll relative z-50 flex h-full w-full max-w-md flex-col overflow-y-auto border-l border-black/[0.06] bg-white p-6 sm:rounded-l-[30px] sm:p-7 shadow-[-20px_0_60px_rgba(0,0,0,0.08)] transition-transform duration-[350ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+                    visible ? 'translate-x-0' : 'translate-x-full'
+                }`}
+            >
                 <LeadInspectorPanel
-                    lead={lead}
+                    lead={mountedLead}
                     onClose={onClose}
                     onPrev={onPrev}
                     onNext={onNext}

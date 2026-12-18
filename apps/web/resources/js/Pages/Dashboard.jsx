@@ -5,28 +5,26 @@ import {
     ChevronLeft,
     ChevronRight,
     Copy,
+    Download,
     Globe,
     MessageCircle,
     Search,
-    SkipForward,
     SlidersHorizontal,
     Star,
     Trash2,
     X,
 } from 'lucide-react';
 import AppLayout from '../Layouts/AppLayout';
+import ExportModal from '../Components/ExportModal';
+import FocusQueueWorkspace from '../Components/FocusQueueWorkspace';
 import LeadDrawer, { LeadInspectorPanel } from '../Components/LeadDrawer';
-import { LiquidGlassLink } from '../Components/LiquidGlassButton';
-import StagePill, { STAGE_CONFIG } from '../Components/StagePill';
+import { LiquidGlassButton } from '../Components/LiquidGlassButton';
+import PipelineBoard from '../Components/PipelineBoard';
+import StagePill from '../Components/StagePill';
 import WaTemplateManager from '../Components/WaTemplateManager';
-import {
-    buildWhatsAppUrl,
-    formatWaMessage,
-    resolveActiveTemplate,
-} from '../Components/WhatsAppTemplateHelper';
+import useAnimatedPresence from '../hooks/useAnimatedPresence';
+import { buildWhatsAppUrl, resolveActiveTemplate } from '../Components/WhatsAppTemplateHelper';
 import { useLocale } from '../i18n/LocaleContext';
-
-const pipelineStages = ['cold', 'warm', 'hot'];
 
 function formatDueBadge(iso, locale = 'id') {
     if (!iso) return null;
@@ -59,6 +57,11 @@ export default function Dashboard({
     const [selectedIds, setSelectedIds] = useState([]);
     const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
     const [filtersOpen, setFiltersOpen] = useState(false);
+    const [exportModalOpen, setExportModalOpen] = useState(false);
+    const { mounted: filtersMounted, closing: filtersClosing } = useAnimatedPresence(
+        filtersOpen,
+        150,
+    );
 
     const stageTabs = useMemo(
         () => [
@@ -104,8 +107,6 @@ export default function Dashboard({
         [waTemplates],
     );
     const [selectedTemplateId, setSelectedTemplateId] = useState(defaultTpl?.id ?? null);
-    const [queueIndex, setQueueIndex] = useState(0);
-    const [queueMessage, setQueueMessage] = useState('');
 
     const filtersMenuRef = useRef(null);
     const stageBtnRefs = useRef([]);
@@ -131,33 +132,65 @@ export default function Dashboard({
         [waTemplates, selectedTemplateId],
     );
 
-    const activeLeadList = useMemo(() => {
-        if (isPipelineView) return pipelineLeads;
-        if (isQueueView) return queueLeads;
-        return leads.data;
-    }, [isPipelineView, isQueueView, pipelineLeads, queueLeads, leads.data]);
-
-    const safeQueueIndex =
-        queueLeads.length > 0 ? Math.min(queueIndex, queueLeads.length - 1) : 0;
-    const currentQueueLead = isQueueView ? queueLeads[safeQueueIndex] || null : null;
+    const [localPipelineLeads, setLocalPipelineLeads] = useState(pipelineLeads);
 
     useEffect(() => {
-        if (!currentQueueLead) {
-            setQueueMessage('');
-            return;
-        }
-        setQueueMessage(formatWaMessage(currentQueueLead, activeTemplate.body));
-    }, [currentQueueLead?.id, activeTemplate.body]);
+        setLocalPipelineLeads(pipelineLeads);
+    }, [pipelineLeads]);
+
+    const activeLeadList = useMemo(() => {
+        if (isPipelineView) return localPipelineLeads;
+        if (isQueueView) return queueLeads;
+        return leads.data;
+    }, [isPipelineView, isQueueView, localPipelineLeads, queueLeads, leads.data]);
 
     const desktopInspectorLead = useMemo(() => {
-        if (selectedLeadId) {
-            const found = activeLeadList.find((item) => item.id === selectedLeadId);
-            if (found) return found;
-        }
-        return !isPipelineView && !isQueueView && activeLeadList.length > 0
-            ? activeLeadList[0]
-            : null;
+        if (!selectedLeadId || isPipelineView || isQueueView) return null;
+        return activeLeadList.find((item) => item.id === selectedLeadId) || null;
     }, [activeLeadList, selectedLeadId, isPipelineView, isQueueView]);
+
+    const [renderedInspectorLead, setRenderedInspectorLead] = useState(null);
+    const [inspectorVisible, setInspectorVisible] = useState(false);
+
+    useEffect(() => {
+        if (desktopInspectorLead) {
+            setRenderedInspectorLead(desktopInspectorLead);
+            return undefined;
+        }
+
+        setInspectorVisible(false);
+        const timer = setTimeout(() => setRenderedInspectorLead(null), 400);
+        return () => clearTimeout(timer);
+    }, [desktopInspectorLead]);
+
+    useEffect(() => {
+        if (!renderedInspectorLead || !desktopInspectorLead) return undefined;
+
+        let raf2 = 0;
+        const raf1 = requestAnimationFrame(() => {
+            raf2 = requestAnimationFrame(() => {
+                setInspectorVisible(true);
+            });
+        });
+
+        return () => {
+            cancelAnimationFrame(raf1);
+            cancelAnimationFrame(raf2);
+        };
+    }, [renderedInspectorLead, desktopInspectorLead]);
+
+    const inspectorOpen = inspectorVisible;
+
+    useEffect(() => {
+        if (!desktopInspectorLead || mobileDrawerOpen || exportModalOpen) return undefined;
+        const onKeyDown = (event) => {
+            if (event.key === 'Escape') {
+                setSelectedLeadId(null);
+            }
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+    }, [desktopInspectorLead, mobileDrawerOpen, exportModalOpen]);
 
     const inspectorIndex = useMemo(() => {
         if (!desktopInspectorLead) return -1;
@@ -197,15 +230,6 @@ export default function Dashboard({
         if (currentSort !== 'newest') count += 1;
         return count;
     }, [currentWaFilter, currentWebsiteFilter, filters.follow_up, currentSort]);
-
-    const groupedPipeline = useMemo(() => {
-        const groups = { cold: [], warm: [], hot: [] };
-        pipelineLeads.forEach((item) => {
-            const key = groups[item.status] ? item.status : 'cold';
-            groups[key].push(item);
-        });
-        return groups;
-    }, [pipelineLeads]);
 
     useEffect(() => {
         setSelectedIds((prev) => prev.filter((id) => visibleIds.includes(id)));
@@ -270,10 +294,6 @@ export default function Dashboard({
             ...overrides,
         };
 
-        if (overrides.view === 'queue') {
-            setQueueIndex(0);
-        }
-
         router.get('/dashboard', buildQueryParams(nextFilters), {
             preserveState: true,
             preserveScroll: true,
@@ -297,6 +317,61 @@ export default function Dashboard({
             { status },
             { preserveState: true, preserveScroll: true },
         );
+    };
+
+    const handlePipelineStageChange = (leadId, status) => {
+        setLocalPipelineLeads((prev) => {
+            const target = prev.find((item) => item.id === leadId);
+            if (!target || target.status === status) return prev;
+            const remaining = prev.filter((item) => item.id !== leadId);
+            return [{ ...target, status, pipeline_position: null }, ...remaining];
+        });
+
+        window.axios
+            .patch(
+                `/leads/${leadId}`,
+                { status },
+                { headers: { Accept: 'application/json' } },
+            )
+            .catch(() => {
+                router.reload({ only: ['pipelineLeads'], preserveScroll: true });
+            });
+    };
+
+    const handlePipelineReorder = (leadId, status, orderedIds) => {
+        setLocalPipelineLeads((prev) => {
+            const byId = new Map(prev.map((item) => [item.id, item]));
+            const orderedSet = new Set(orderedIds);
+            const untouched = prev.filter((item) => !orderedSet.has(item.id));
+            const reordered = orderedIds
+                .map((id, idx) => {
+                    const row = byId.get(id);
+                    if (!row) return null;
+                    return {
+                        ...row,
+                        status: id === leadId ? status : row.status,
+                        pipeline_position: idx + 1,
+                    };
+                })
+                .filter(Boolean);
+
+            return [...untouched, ...reordered];
+        });
+
+        window.axios
+            .post(
+                '/leads/reorder',
+                { lead_id: leadId, status, ordered_ids: orderedIds },
+                { headers: { Accept: 'application/json' } },
+            )
+            .then(() => {
+                if (currentSort !== 'newest') {
+                    applyFilters({ sort: 'newest' });
+                }
+            })
+            .catch(() => {
+                router.reload({ only: ['pipelineLeads'], preserveScroll: true });
+            });
     };
 
     const handleCopyWa = async (e, lead) => {
@@ -358,50 +433,9 @@ export default function Dashboard({
         );
     };
 
-    const handleQueueSendAndNext = () => {
-        if (!currentQueueLead || !currentQueueLead.phone_wa) return;
-        window.open(
-            buildWhatsAppUrl(currentQueueLead, activeTemplate.body, queueMessage),
-            '_blank',
-            'noopener,noreferrer',
-        );
-        router.patch(
-            `/leads/${currentQueueLead.id}`,
-            { log_contact: true },
-            {
-                preserveScroll: true,
-                preserveState: true,
-                onSuccess: () => {
-                    setQueueIndex((prev) => (prev + 1 < queueLeads.length ? prev + 1 : prev));
-                },
-            },
-        );
-    };
-
-    const exportUrl = useMemo(() => {
-        const params = new URLSearchParams();
-        if (search) params.set('search', search);
-        if (filters.campaign_id) params.set('campaign_id', filters.campaign_id);
-        if (filters.status && filters.status !== 'all') params.set('status', filters.status);
-        if (currentWaFilter !== 'all') params.set('wa_filter', currentWaFilter);
-        if (currentWebsiteFilter !== 'all') params.set('website_filter', currentWebsiteFilter);
-        if (filters.follow_up) params.set('follow_up', '1');
-        if (currentSort !== 'newest') params.set('sort', currentSort);
-        const qs = params.toString();
-        return qs ? `/dashboard/export?${qs}` : '/dashboard/export';
-    }, [
-        search,
-        filters.campaign_id,
-        filters.status,
-        currentWaFilter,
-        currentWebsiteFilter,
-        filters.follow_up,
-        currentSort,
-    ]);
-
     const previewLead =
         desktopInspectorLead ||
-        currentQueueLead ||
+        queueLeads[0] ||
         activeLeadList[0] || {
             name: 'Kopi Kenangan',
             category: 'Coffee Shop',
@@ -462,9 +496,14 @@ export default function Dashboard({
                         previewLead={previewLead}
                     />
 
-                    <LiquidGlassLink href={exportUrl} external size="compact">
+                    <LiquidGlassButton
+                        type="button"
+                        size="compact"
+                        onClick={() => setExportModalOpen(true)}
+                    >
+                        <Download className="h-3.5 w-3.5 text-[#5B5B5B]" />
                         <span>{t.dashboard.exportCsv}</span>
-                    </LiquidGlassLink>
+                    </LiquidGlassButton>
                 </div>
             </header>
 
@@ -547,8 +586,14 @@ export default function Dashboard({
                         )}
                     </button>
 
-                    {filtersOpen && (
-                        <div className="absolute right-0 z-50 mt-2.5 w-[min(18rem,calc(100vw-2rem))] rounded-[24px] border border-black/[0.08] bg-white p-4 shadow-[0_24px_60px_rgba(0,0,0,0.14)] space-y-4">
+                    {filtersMounted && (
+                        <div
+                            className={`absolute right-0 z-50 mt-2.5 w-[min(18rem,calc(100vw-2rem))] origin-top-right rounded-[24px] border border-black/[0.08] bg-white p-4 shadow-[0_24px_60px_rgba(0,0,0,0.14)] space-y-4 will-change-transform ${
+                                filtersClosing
+                                    ? 'animate-popover-out pointer-events-none'
+                                    : 'animate-popover-in pointer-events-auto'
+                            }`}
+                        >
                             <div>
                                 <div className="mb-1.5 text-[11px] text-[#8D8D8D]">
                                     {t.dashboard.filterWaLabel}
@@ -643,204 +688,29 @@ export default function Dashboard({
 
             {/* Workspace Content */}
             {isQueueView ? (
-                <section className="mx-auto mt-6 max-w-xl">
-                    <div className="rounded-[24px] sm:rounded-[28px] border border-black/[0.05] bg-white p-5 sm:p-8 shadow-[0_24px_70px_rgba(0,0,0,0.06)]">
-                        {!currentQueueLead ? (
-                            <div className="py-14 text-center text-xs text-[#8D8D8D]">
-                                {t.dashboard.emptyQueue}
-                            </div>
-                        ) : (
-                            <>
-                                <div className="flex items-center justify-between gap-3">
-                                    <span className="font-mono text-xs text-[#9A9A9A]">
-                                        {safeQueueIndex + 1} / {queueLeads.length}
-                                    </span>
-
-                                    <div className="flex items-center gap-1.5">
-                                        <button
-                                            type="button"
-                                            disabled={safeQueueIndex <= 0}
-                                            onClick={() =>
-                                                setQueueIndex((prev) => Math.max(prev - 1, 0))
-                                            }
-                                            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[#5B5B5B] hover:bg-[#F4F5F4] disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
-                                        >
-                                            <ChevronLeft className="h-3.5 w-3.5" />
-                                        </button>
-                                        <button
-                                            type="button"
-                                            disabled={safeQueueIndex >= queueLeads.length - 1}
-                                            onClick={() =>
-                                                setQueueIndex((prev) =>
-                                                    Math.min(prev + 1, queueLeads.length - 1),
-                                                )
-                                            }
-                                            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs text-[#5B5B5B] hover:bg-[#F4F5F4] disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
-                                        >
-                                            <span>{t.dashboard.skip}</span>
-                                            <SkipForward className="h-3 w-3" />
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div className="mt-4 flex items-start justify-between gap-3">
-                                    <div className="min-w-0">
-                                        <h2 className="font-serif text-[24px] sm:text-[28px] leading-[1.1] text-[#191919]">
-                                            {currentQueueLead.name}
-                                        </h2>
-                                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-[#7D7D7D]">
-                                            <span className="font-mono text-emerald-700">
-                                                {currentQueueLead.phone_wa}
-                                            </span>
-                                            {currentQueueLead.category && (
-                                                <span>· {currentQueueLead.category}</span>
-                                            )}
-                                            {currentQueueLead.rating !== null &&
-                                                currentQueueLead.rating !== undefined && (
-                                                    <span>
-                                                        · ★{' '}
-                                                        {Number(currentQueueLead.rating).toFixed(1)}
-                                                    </span>
-                                                )}
-                                        </div>
-                                        {currentQueueLead.address && (
-                                            <p className="mt-1 text-xs text-[#9A9A9A]">
-                                                {currentQueueLead.address}
-                                            </p>
-                                        )}
-                                    </div>
-
-                                    <StagePill
-                                        value={currentQueueLead.status}
-                                        onChange={(status) =>
-                                            handleStageChange(currentQueueLead.id, status)
-                                        }
-                                    />
-                                </div>
-
-                                <div className="mt-5 space-y-2.5">
-                                    {waTemplates.length > 0 && (
-                                        <div className="flex flex-wrap gap-1">
-                                            {waTemplates.map((tpl) => {
-                                                const active = activeTemplate.id === tpl.id;
-                                                return (
-                                                    <button
-                                                        key={tpl.id}
-                                                        type="button"
-                                                        onClick={() =>
-                                                            setSelectedTemplateId(tpl.id)
-                                                        }
-                                                        className={`rounded-full px-3 py-1 text-[11px] transition-colors cursor-pointer ${
-                                                            active
-                                                                ? 'bg-[#F2F3F2] font-medium text-[#191919]'
-                                                                : 'text-[#8D8D8D] hover:text-[#191919]'
-                                                        }`}
-                                                    >
-                                                        {tpl.name}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    )}
-
-                                    <textarea
-                                        rows={4}
-                                        value={queueMessage}
-                                        onChange={(e) => setQueueMessage(e.target.value)}
-                                        className="w-full rounded-2xl border border-black/[0.07] bg-[#FBFBFB] px-4 py-3 text-sm leading-relaxed text-[#191919] focus:border-black/20 focus:bg-white focus:outline-none"
-                                    />
-                                </div>
-
-                                <div className="mt-5">
-                                    <button
-                                        type="button"
-                                        onClick={handleQueueSendAndNext}
-                                        className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#191919] px-6 text-sm font-medium text-white shadow-[0_10px_24px_rgba(0,0,0,0.15)] transition-all hover:bg-[#262626] active:scale-[0.985] cursor-pointer"
-                                    >
-                                        <MessageCircle className="h-4 w-4 text-emerald-400" />
-                                        <span>
-                                            {safeQueueIndex + 1 < queueLeads.length
-                                                ? t.dashboard.sendWaAndNext
-                                                : t.dashboard.sendWa}
-                                        </span>
-                                    </button>
-                                </div>
-                            </>
-                        )}
-                    </div>
-                </section>
+                <FocusQueueWorkspace
+                    key={filters.campaign_id || 'all'}
+                    queueLeads={queueLeads}
+                    waTemplates={waTemplates}
+                    selectedTemplateId={selectedTemplateId}
+                    onSelectTemplate={setSelectedTemplateId}
+                    onStageChange={handleStageChange}
+                />
             ) : isPipelineView ? (
-                <section className="mt-5 grid gap-5 lg:grid-cols-3">
-                    {pipelineStages.map((stageKey) => {
-                        const cfg = STAGE_CONFIG[stageKey];
-                        const items = groupedPipeline[stageKey] || [];
-                        return (
-                            <div
-                                key={stageKey}
-                                className="min-w-0 rounded-[24px] sm:rounded-[28px] border border-black/[0.05] bg-white/90 p-4 shadow-[0_18px_50px_rgba(0,0,0,0.04)]"
-                            >
-                                <div className="mb-3 flex items-center justify-between px-1">
-                                    <div className="flex items-center gap-2">
-                                        <span className={`h-2 w-2 rounded-full ${cfg.dotClass}`} />
-                                        <span className="font-serif text-lg text-[#191919]">
-                                            {cfg.label}
-                                        </span>
-                                    </div>
-                                    <span className="font-mono text-xs text-[#9A9A9A]">
-                                        {items.length}
-                                    </span>
-                                </div>
-
-                                {items.length === 0 ? (
-                                    <div className="py-12 text-center text-xs text-[#A0A0A0]">
-                                        {t.dashboard.emptyColumn}
-                                    </div>
-                                ) : (
-                                    <div className="divide-y divide-black/[0.045]">
-                                        {items.map((lead) => (
-                                            <div
-                                                key={lead.id}
-                                                onClick={() => handleCardClick(lead.id)}
-                                                className="py-3 first:pt-1 last:pb-1 cursor-pointer hover:opacity-80 transition-opacity"
-                                            >
-                                                <div className="flex items-start justify-between gap-2">
-                                                    <span className="truncate text-sm font-medium text-[#191919]">
-                                                        {lead.name}
-                                                    </span>
-                                                    {lead.rating !== null &&
-                                                        lead.rating !== undefined && (
-                                                            <span className="shrink-0 text-[11px] text-[#7D7D7D]">
-                                                                ★ {Number(lead.rating).toFixed(1)}
-                                                            </span>
-                                                        )}
-                                                </div>
-
-                                                <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
-                                                    <span className="font-mono text-emerald-700">
-                                                        {lead.phone_wa || ''}
-                                                    </span>
-                                                    <div
-                                                        className="flex items-center gap-2"
-                                                        onClick={(e) => e.stopPropagation()}
-                                                    >
-                                                        <StagePill
-                                                            value={lead.status}
-                                                            onChange={(status) =>
-                                                                handleStageChange(lead.id, status)
-                                                            }
-                                                        />
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        );
-                    })}
-                </section>
+                <PipelineBoard
+                    pipelineLeads={localPipelineLeads}
+                    onCardClick={handleCardClick}
+                    onStageChange={handlePipelineStageChange}
+                    onReorder={handlePipelineReorder}
+                />
             ) : (
-                <section className="mt-5 grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+                <section
+                    className={`mt-5 grid grid-cols-1 items-start transition-[grid-template-columns,gap] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        inspectorOpen
+                            ? 'xl:grid-cols-[minmax(0,1fr)_360px] xl:gap-5'
+                            : 'xl:grid-cols-[minmax(0,1fr)_0px] xl:gap-0'
+                    }`}
+                >
                     {/* Flat Hairline Rows Sheet */}
                     <div className="min-w-0 rounded-[24px] sm:rounded-[28px] border border-black/[0.06] bg-white px-3 py-2 sm:px-6 shadow-[0_12px_40px_rgba(0,0,0,0.035)]">
                         {selectedIds.length > 0 && (
@@ -1085,35 +955,60 @@ export default function Dashboard({
                         )}
                     </div>
 
-                    {/* Sticky Studio Inspector */}
-                    <aside className="hidden xl:block sticky top-6 rounded-[28px] border border-black/[0.06] bg-white p-6 shadow-[0_12px_40px_rgba(0,0,0,0.035)]">
-                        <LeadInspectorPanel
-                            lead={desktopInspectorLead}
-                            hasPrev={inspectorIndex > 0}
-                            hasNext={
-                                inspectorIndex >= 0 && inspectorIndex < activeLeadList.length - 1
-                            }
-                            onPrev={() =>
-                                inspectorIndex > 0 &&
-                                setSelectedLeadId(activeLeadList[inspectorIndex - 1].id)
-                            }
-                            onNext={() =>
-                                inspectorIndex >= 0 &&
-                                inspectorIndex < activeLeadList.length - 1 &&
-                                setSelectedLeadId(activeLeadList[inspectorIndex + 1].id)
-                            }
-                            onDeleted={() => setSelectedLeadId(null)}
-                            waTemplates={waTemplates}
-                            selectedTemplateId={selectedTemplateId}
-                            onSelectTemplate={setSelectedTemplateId}
-                        />
+                    {/* Sticky Studio Inspector (On-Demand with Smooth Motion) */}
+                    <aside
+                        aria-hidden={!inspectorOpen}
+                        className={`hidden xl:block sticky top-6 min-w-0 ${
+                            inspectorOpen
+                                ? 'overflow-visible'
+                                : 'overflow-hidden pointer-events-none'
+                        }`}
+                    >
+                        {renderedInspectorLead && (
+                            <div
+                                className={`flex w-[360px] max-h-[calc(100vh-48px)] flex-col overflow-hidden rounded-[28px] border border-black/[0.06] bg-white px-2 py-4 shadow-[0_12px_40px_rgba(0,0,0,0.035)] transition-[opacity,transform,filter] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+                                    inspectorOpen
+                                        ? 'opacity-100 translate-x-0 scale-100 blur-0'
+                                        : 'opacity-0 translate-x-6 scale-[0.985] blur-[2px]'
+                                }`}
+                            >
+                                <div className="wabi-scroll flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-2">
+                                    <LeadInspectorPanel
+                                        lead={renderedInspectorLead}
+                                        onClose={() => setSelectedLeadId(null)}
+                                        showCloseButton
+                                        hasPrev={inspectorIndex > 0}
+                                        hasNext={
+                                            inspectorIndex >= 0 &&
+                                            inspectorIndex < activeLeadList.length - 1
+                                        }
+                                        onPrev={() =>
+                                            inspectorIndex > 0 &&
+                                            setSelectedLeadId(activeLeadList[inspectorIndex - 1].id)
+                                        }
+                                        onNext={() =>
+                                            inspectorIndex >= 0 &&
+                                            inspectorIndex < activeLeadList.length - 1 &&
+                                            setSelectedLeadId(activeLeadList[inspectorIndex + 1].id)
+                                        }
+                                        onDeleted={() => setSelectedLeadId(null)}
+                                        waTemplates={waTemplates}
+                                        selectedTemplateId={selectedTemplateId}
+                                        onSelectTemplate={setSelectedTemplateId}
+                                    />
+                                </div>
+                            </div>
+                        )}
                     </aside>
                 </section>
             )}
 
             <LeadDrawer
                 lead={drawerLead}
-                onClose={() => setMobileDrawerOpen(false)}
+                onClose={() => {
+                    setMobileDrawerOpen(false);
+                    setSelectedLeadId(null);
+                }}
                 hasPrev={drawerIndex > 0}
                 hasNext={drawerIndex >= 0 && drawerIndex < activeLeadList.length - 1}
                 onPrev={() =>
@@ -1127,6 +1022,12 @@ export default function Dashboard({
                 waTemplates={waTemplates}
                 selectedTemplateId={selectedTemplateId}
                 onSelectTemplate={setSelectedTemplateId}
+            />
+
+            <ExportModal
+                open={exportModalOpen}
+                onClose={() => setExportModalOpen(false)}
+                initialFilters={filters}
             />
         </AppLayout>
     );

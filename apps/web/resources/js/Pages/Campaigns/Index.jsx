@@ -3,6 +3,7 @@ import { Head, router, useForm } from '@inertiajs/react';
 import { Plus, Trash2, X } from 'lucide-react';
 import AppLayout from '../../Layouts/AppLayout';
 import { LiquidGlassButton } from '../../Components/LiquidGlassButton';
+import useAnimatedPresence from '../../hooks/useAnimatedPresence';
 import { useLocale } from '../../i18n/LocaleContext';
 
 const campaignStatuses = ['active', 'paused', 'archived'];
@@ -14,6 +15,10 @@ export default function CampaignsIndex({ campaigns }) {
     const { t } = useLocale();
     const [showCreateForm, setShowCreateForm] = useState(false);
     const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+    const { mounted: formMounted, visible: formVisible } = useAnimatedPresence(
+        showCreateForm,
+        240,
+    );
 
     const { data, setData, post, processing, errors, reset } = useForm({
         name: '',
@@ -79,11 +84,19 @@ export default function CampaignsIndex({ campaigns }) {
                 </LiquidGlassButton>
             </header>
 
-            {showCreateForm && (
-                <form
-                    onSubmit={handleCreate}
-                    className="mt-5 max-w-xl rounded-[28px] border border-black/[0.05] bg-white p-6 shadow-[0_20px_60px_rgba(0,0,0,0.05)]"
+            {formMounted && (
+                <div
+                    className={`grid transition-[grid-template-rows,opacity,transform] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        formVisible
+                            ? 'grid-rows-[1fr] opacity-100 translate-y-0'
+                            : 'grid-rows-[0fr] opacity-0 -translate-y-1.5 pointer-events-none'
+                    }`}
                 >
+                    <div className="overflow-hidden px-1 pb-6 -mx-1 -mb-6">
+                        <form
+                            onSubmit={handleCreate}
+                            className="mt-5 max-w-xl rounded-[28px] border border-black/[0.05] bg-white p-6 shadow-[0_20px_60px_rgba(0,0,0,0.05)]"
+                        >
                     <div className="space-y-3.5">
                         <div>
                             <label
@@ -153,7 +166,9 @@ export default function CampaignsIndex({ campaigns }) {
                             </button>
                         </div>
                     </div>
-                </form>
+                        </form>
+                    </div>
+                </div>
             )}
 
             <section className="mt-5 rounded-[28px] border border-black/[0.05] bg-white px-5 py-2 shadow-[0_20px_60px_rgba(0,0,0,0.045)]">

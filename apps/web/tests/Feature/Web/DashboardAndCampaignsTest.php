@@ -433,4 +433,264 @@ class DashboardAndCampaignsTest extends TestCase
         $this->assertStringContainsString('Resto Kosong Web', $csv);
         $this->assertStringNotContainsString('Kafe Sudah Ada Web', $csv);
     }
+
+    public function test_multi_database_and_multi_format_exports_work(): void
+    {
+        $user = User::factory()->create();
+        $otherUser = User::factory()->create();
+
+        $dbCoffee = Campaign::create(['user_id' => $user->id, 'name' => 'Coffee Shop']);
+        $dbDental = Campaign::create(['user_id' => $user->id, 'name' => 'Klinik Gigi']);
+        $dbForeign = Campaign::create(['user_id' => $otherUser->id, 'name' => 'Foreign DB']);
+
+        Lead::create([
+            'user_id' => $user->id,
+            'campaign_id' => $dbCoffee->id,
+            'place_id' => 'exp-coffee-1',
+            'name' => 'Kopi Senja',
+            'category' => 'Coffee shop',
+            'address' => 'Jl. Braga No. 10',
+            'phone_raw' => '0812-1111-2222',
+            'phone_wa' => '6281211112222',
+            'website' => 'https://kopisenja.id',
+            'google_maps_url' => 'https://www.google.com/maps/place/?q=place_id:exp-coffee-1',
+            'rating' => 4.8,
+            'reviews_count' => 120,
+            'status' => 'warm',
+        ]);
+
+        Lead::create([
+            'user_id' => $user->id,
+            'campaign_id' => $dbDental->id,
+            'place_id' => 'exp-dental-1',
+            'name' => 'Klinik Senyum',
+            'phone_wa' => null,
+            'status' => 'cold',
+        ]);
+
+        Lead::create([
+            'user_id' => $otherUser->id,
+            'campaign_id' => $dbForeign->id,
+            'place_id' => 'exp-foreign-1',
+            'name' => 'Foreign Business',
+            'phone_wa' => '628999888777',
+            'status' => 'hot',
+        ]);
+
+        // Preview count respects multi-database selection & user ownership
+        $this->actingAs($user)
+            ->getJson("/dashboard/export/preview?campaign_ids={$dbCoffee->id},{$dbForeign->id}")
+            ->assertOk()
+            ->assertJsonPath('count', 1);
+
+        $this->actingAs($user)
+            ->getJson("/dashboard/export/preview?campaign_ids={$dbCoffee->id},{$dbDental->id}")
+            ->assertOk()
+            ->assertJsonPath('count', 2);
+
+        // JSON export respects database filter
+        $jsonResp = $this->actingAs($user)
+            ->get("/dashboard/export?format=json&campaign_ids={$dbCoffee->id}");
+        $jsonResp->assertOk();
+        $this->assertStringContainsString('application/json', (string) $jsonResp->headers->get('Content-Type'));
+        $decoded = json_decode($jsonResp->streamedContent(), true);
+        $this->assertSame(1, $decoded['total']);
+        $this->assertSame('Kopi Senja', $decoded['leads'][0]['name']);
+        $this->assertSame('https://wa.me/6281211112222', $decoded['leads'][0]['wa_url']);
+
+        // XLSX export outputs valid zip-based OpenXML workbook
+        $xlsxResp = $this->actingAs($user)
+            ->get("/dashboard/export?format=xlsx&campaign_ids={$dbCoffee->id}");
+        $xlsxResp->assertOk();
+        $this->assertStringContainsString(
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            (string) $xlsxResp->headers->get('Content-Type'),
+        );
+        $xlsxBytes = $xlsxResp->streamedContent();
+        $this->assertStringStartsWith('PK', $xlsxBytes);
+
+        // PDF export outputs valid PDF document with logo, custom fonts, and direct links
+        $pdfResp = $this->actingAs($user)
+            ->get("/dashboard/export?format=pdf&locale=id&campaign_ids={$dbCoffee->id}");
+        $pdfResp->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $pdfResp->headers->get('Content-Type'));
+        $pdfBytes = $pdfResp->getContent();
+        $this->assertStringStartsWith('%PDF-', $pdfBytes);
+        $this->assertStringContainsString('wa.me/6281211112222', $pdfBytes);
+    }
+
+    public function test_creating_database_as_json_returns_campaign_id_for_extension_sync(): void
+    {
+        $user = User::factory()->create();
+
+        $response = $this->actingAs($user)
+            ->postJson('/campaigns', [
+                'name' => 'Coffee Shop · Bandung',
+                'keyword' => 'coffee shop',
+                'location' => 'Bandung',
+                'open_in_dashboard' => true,
+            ]);
+
+        $response->assertCreated()
+            ->assertJsonStructure([
+                'campaign' => ['id', 'name', 'keyword', 'location', 'status'],
+                'redirect_url',
+            ])
+            ->assertJsonPath('campaign.name', 'Coffee Shop · Bandung');
+
+        $createdId = $response->json('campaign.id');
+        $this->assertStringContainsString("campaign_id={$createdId}", (string) $response->json('redirect_url'));
+    }
+
+    public function test_extension_page_and_zip_download_work_for_authenticated_users(): void
+    {
+        $this->get('/extension')->assertRedirect('/login');
+        $this->get('/dashboard/extension/download')->assertRedirect('/login');
+
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->get('/extension')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Extension/Index')
+                ->where('extensionVersion', fn ($v) => is_string($v) && $v !== '')
+            );
+
+        $downloadResp = $this->actingAs($user)
+            ->get('/dashboard/extension/download');
+
+        $downloadResp->assertOk();
+        $this->assertStringContainsString(
+            'application/zip',
+            (string) $downloadResp->headers->get('Content-Type'),
+        );
+
+        $zipFile = $downloadResp->getFile();
+        $zipPath = $zipFile->getPathname();
+        $this->assertStringStartsWith('PK', (string) file_get_contents($zipPath, false, null, 0, 2));
+
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($zipPath) === true);
+        $this->assertNotFalse($zip->locateName('toufuleads-extension/manifest.json'));
+        $this->assertNotFalse($zip->locateName('toufuleads-extension/content.js'));
+        $this->assertNotFalse($zip->locateName('toufuleads-extension/background.js'));
+        $this->assertNotFalse($zip->locateName('toufuleads-extension/icons/icon128.png'));
+        $this->assertFalse($zip->locateName('toufuleads-extension/.gitkeep'));
+        $zip->close();
+    }
+
+    public function test_user_can_reorder_pipeline_leads_within_and_across_columns(): void
+    {
+        $user = User::factory()->create();
+        $otherUser = User::factory()->create();
+        $campaign = Campaign::create(['user_id' => $user->id, 'name' => 'Bandung Cafes']);
+        $otherCampaign = Campaign::create(['user_id' => $otherUser->id, 'name' => 'Other']);
+
+        $first = Lead::create([
+            'user_id' => $user->id,
+            'campaign_id' => $campaign->id,
+            'place_id' => 'ord-1',
+            'name' => 'First Cold',
+            'status' => 'cold',
+        ]);
+        $second = Lead::create([
+            'user_id' => $user->id,
+            'campaign_id' => $campaign->id,
+            'place_id' => 'ord-2',
+            'name' => 'Second Cold',
+            'status' => 'cold',
+        ]);
+        $third = Lead::create([
+            'user_id' => $user->id,
+            'campaign_id' => $campaign->id,
+            'place_id' => 'ord-3',
+            'name' => 'Third Cold',
+            'status' => 'cold',
+        ]);
+        $warmLead = Lead::create([
+            'user_id' => $user->id,
+            'campaign_id' => $campaign->id,
+            'place_id' => 'ord-4',
+            'name' => 'Existing Warm',
+            'status' => 'warm',
+        ]);
+        $foreignLead = Lead::create([
+            'user_id' => $otherUser->id,
+            'campaign_id' => $otherCampaign->id,
+            'place_id' => 'ord-foreign',
+            'name' => 'Foreign',
+            'status' => 'cold',
+        ]);
+
+        // Intra-column reorder: put First -> Third -> Second inside Cold
+        $this->actingAs($user)
+            ->post('/leads/reorder', [
+                'lead_id' => $first->id,
+                'status' => 'cold',
+                'ordered_ids' => [$first->id, $third->id, $second->id, $foreignLead->id],
+            ])
+            ->assertRedirect();
+
+        $this->assertSame(1, $first->fresh()->pipeline_position);
+        $this->assertSame(2, $third->fresh()->pipeline_position);
+        $this->assertSame(3, $second->fresh()->pipeline_position);
+        $this->assertNull($foreignLead->fresh()->pipeline_position);
+
+        // Cross-column move + order: move Third Cold into Warm before Existing Warm
+        $this->actingAs($user)
+            ->post('/leads/reorder', [
+                'lead_id' => $third->id,
+                'status' => 'warm',
+                'ordered_ids' => [$third->id, $warmLead->id],
+            ])
+            ->assertRedirect();
+
+        $this->assertSame('warm', $third->fresh()->status);
+        $this->assertSame(1, $third->fresh()->pipeline_position);
+        $this->assertSame(2, $warmLead->fresh()->pipeline_position);
+
+        // Pipeline endpoint returns Cold in persisted custom order [First Cold, Second Cold]
+        $this->actingAs($user)
+            ->get('/dashboard?view=pipeline')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Dashboard')
+                ->where('pipelineLeads', function ($items) use ($first, $second, $third, $warmLead) {
+                    $coldIds = collect($items)->where('status', 'cold')->pluck('id')->values()->all();
+                    $warmIds = collect($items)->where('status', 'warm')->pluck('id')->values()->all();
+
+                    return $coldIds === [$first->id, $second->id]
+                        && $warmIds === [$third->id, $warmLead->id];
+                })
+            );
+
+        // Silent JSON reorder & stage update (used by PipelineBoard without Inertia page reload)
+        $this->actingAs($user)
+            ->postJson('/leads/reorder', [
+                'lead_id' => $second->id,
+                'status' => 'cold',
+                'ordered_ids' => [$second->id, $first->id],
+            ])
+            ->assertOk()
+            ->assertJson(['ok' => true]);
+
+        $this->assertSame(1, $second->fresh()->pipeline_position);
+        $this->assertSame(2, $first->fresh()->pipeline_position);
+
+        $this->actingAs($user)
+            ->patchJson("/leads/{$second->id}", ['status' => 'hot'])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('lead.status', 'hot');
+
+        // Cannot reorder another user's lead
+        $this->actingAs($user)
+            ->post('/leads/reorder', [
+                'lead_id' => $foreignLead->id,
+                'status' => 'hot',
+                'ordered_ids' => [$foreignLead->id],
+            ])
+            ->assertForbidden();
+    }
 }

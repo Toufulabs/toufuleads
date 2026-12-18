@@ -4,6 +4,7 @@ use App\Http\Controllers\Web\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Web\Auth\RegisteredUserController;
 use App\Http\Controllers\Web\CampaignController;
 use App\Http\Controllers\Web\DashboardController;
+use App\Http\Controllers\Web\ExtensionController;
 use App\Http\Controllers\Web\ExtensionTokenController;
 use App\Http\Controllers\Web\LeadController;
 use App\Http\Controllers\Web\WaTemplateController;
@@ -26,9 +27,13 @@ Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
 
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/dashboard/export/preview', [LeadController::class, 'exportPreview'])->name('dashboard.export.preview');
     Route::get('/dashboard/export', [LeadController::class, 'export'])->name('dashboard.export');
     Route::post('/dashboard/extension-token', [ExtensionTokenController::class, 'store'])->name('dashboard.extension-token');
+    Route::get('/dashboard/extension/download', [ExtensionController::class, 'download'])->name('extension.download');
+    Route::get('/extension', [ExtensionController::class, 'index'])->name('extension.index');
 
+    Route::post('/leads/reorder', [LeadController::class, 'reorder'])->name('leads.reorder');
     Route::patch('/leads/{lead}', [LeadController::class, 'update'])->name('leads.update');
     Route::delete('/leads/{lead}', [LeadController::class, 'destroy'])->name('leads.destroy');
     Route::post('/leads/bulk-destroy', [LeadController::class, 'bulkDestroy'])->name('leads.bulk-destroy');

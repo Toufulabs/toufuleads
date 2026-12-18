@@ -5,7 +5,7 @@
     }
 
     const BATCH_SIZE = 15;
-    const MAX_STAGNANT_TICKS = 4;
+    const MAX_STAGNANT_TICKS = 8;
     const PREFS_STORAGE_KEY = 'toufuleads_hud_prefs';
 
     const state = {
@@ -23,6 +23,7 @@
         statusTone: 'neutral', // 'neutral' | 'success' | 'error'
         lastCaptured: null,
         filters: {
+            mode: 'insert_new', // 'insert_new' | 'update_existing_only'
             waOnly: false,
             minRating: 0,
             limit: 0,
@@ -133,6 +134,10 @@
             }
             if (prefs.filters && typeof prefs.filters === 'object') {
                 state.filters = {
+                    mode:
+                        prefs.filters.mode === 'update_existing_only'
+                            ? 'update_existing_only'
+                            : 'insert_new',
                     waOnly: Boolean(prefs.filters.waOnly),
                     minRating: Number(prefs.filters.minRating) || 0,
                     limit: Number(prefs.filters.limit) || 0,
@@ -299,7 +304,7 @@
         return left.includes(rightHead) || right.includes(leftHead);
     }
 
-    async function waitForDetailPanel(expectedName, previousTitle, timeoutMs = 3500) {
+    async function waitForDetailPanel(expectedName, previousTitle, timeoutMs = 4500) {
         const deadline = Date.now() + timeoutMs;
 
         while (Date.now() < deadline && state.running) {
@@ -431,6 +436,70 @@
         };
     }
 
+    function normalizePhotoUrl(rawUrl) {
+        if (!rawUrl || typeof rawUrl !== 'string') return null;
+        const trimmed = rawUrl.trim();
+        if (!trimmed.startsWith('https://')) return null;
+
+        try {
+            const parsed = new URL(trimmed);
+            const host = parsed.hostname.toLowerCase();
+
+            if (host.includes('googleusercontent.com')) {
+                if (parsed.pathname.includes('/a/') || parsed.pathname.includes('avatar')) {
+                    return null;
+                }
+                const hasSizeSuffix = /=(?:w\d+|h\d+|s\d+)[^/]*$/i.test(parsed.pathname);
+                const sizedPath = hasSizeSuffix
+                    ? parsed.pathname.replace(/=(?:w\d+|h\d+|s\d+)[^/]*$/i, '=w480-h320-k-no')
+                    : parsed.pathname.includes('/p/') || parsed.pathname.includes('/gps-')
+                      ? `${parsed.pathname}=w480-h320-k-no`
+                      : parsed.pathname;
+                return `${parsed.origin}${sizedPath}${parsed.search}`.slice(0, 1024);
+            }
+
+            if (host.includes('streetviewpixels-pa.googleapis.com')) {
+                parsed.searchParams.set('w', '480');
+                parsed.searchParams.set('h', '320');
+                return parsed.toString().slice(0, 1024);
+            }
+        } catch {
+            return null;
+        }
+
+        return null;
+    }
+
+    function extractPhotoUrl(panel, card) {
+        const candidates = [];
+
+        if (panel) {
+            candidates.push(
+                ...panel.querySelectorAll(
+                    'button.aoRNLd img, div[role="img"] img, img[src*="googleusercontent.com"], img[src*="streetviewpixels-pa.googleapis.com"]',
+                ),
+            );
+        }
+
+        if (card) {
+            candidates.push(
+                ...card.querySelectorAll(
+                    'img[src*="googleusercontent.com"], img[src*="streetviewpixels-pa.googleapis.com"]',
+                ),
+            );
+        }
+
+        for (const img of candidates) {
+            const rawSrc = img.getAttribute('src') || img.currentSrc || '';
+            const normalized = normalizePhotoUrl(rawSrc);
+            if (normalized) {
+                return normalized;
+            }
+        }
+
+        return null;
+    }
+
     function extractLeadFromPanel(panel, anchor) {
         const anchorHref = anchor?.href || anchor?.getAttribute?.('href') || '';
         const card = getCardElement(anchor);
@@ -494,6 +563,7 @@
         const rating = panelMetrics.rating ?? cardData.rating;
         const reviewsCount = panelMetrics.reviewsCount || cardData.reviewsCount || 0;
         const mapsUrl = sourceUrl ? sourceUrl.slice(0, 1024) : null;
+        const photoUrl = extractPhotoUrl(panel, card);
 
         return {
             place_id: placeId.slice(0, 255),
@@ -503,9 +573,33 @@
             phone_raw: phoneRaw ? phoneRaw.slice(0, 64) : null,
             website,
             google_maps_url: mapsUrl,
+            photo_url: photoUrl,
             rating,
             reviews_count: reviewsCount,
             scraped_at: new Date().toISOString(),
+        };
+    }
+
+    async function syncExistingPlaceIds() {
+        const res = await sendBgMessage({
+            type: 'FETCH_EXISTING_PLACE_IDS',
+            payload: {
+                campaign_id: state.selectedCampaignId ? Number(state.selectedCampaignId) : null,
+            },
+        });
+
+        if (!res?.success) {
+            return {
+                ok: false,
+                userPlaceIds: new Set(),
+                campaignPlaceIds: new Set(),
+            };
+        }
+
+        return {
+            ok: true,
+            userPlaceIds: new Set((res.user_place_ids || []).map((id) => String(id))),
+            campaignPlaceIds: new Set((res.campaign_place_ids || []).map((id) => String(id))),
         };
     }
 
@@ -515,6 +609,8 @@
             setStatus('Select a campaign before syncing.', 'error');
             return false;
         }
+
+        const mode = state.filters.mode === 'update_existing_only' ? 'update_existing_only' : 'insert_new';
 
         flushing = true;
         try {
@@ -526,6 +622,7 @@
                     type: 'SYNC_LEADS_BATCH',
                     payload: {
                         campaign_id: Number(state.selectedCampaignId),
+                        mode,
                         leads: batch,
                     },
                 });
@@ -542,8 +639,13 @@
 
                 queue.splice(0, chunkSize);
                 const summary = res.summary || {};
-                state.stats.synced += Number(summary.inserted || 0);
-                state.stats.duplicates += Number(summary.duplicates_skipped || 0);
+                if (mode === 'update_existing_only') {
+                    state.stats.synced += Number(summary.updated || 0);
+                    state.stats.skipped += Number(summary.new_skipped || 0);
+                } else {
+                    state.stats.synced += Number(summary.inserted || 0);
+                    state.stats.duplicates += Number(summary.duplicates_skipped || 0);
+                }
                 state.stats.queued = queue.length;
                 render();
 
@@ -567,6 +669,10 @@
         );
     }
 
+    function isFeedLoading(feed) {
+        return Boolean(feed.querySelector('[role="progressbar"], .lXJj5c, .qjESne'));
+    }
+
     async function runScrapeLoop() {
         if (!state.connected) {
             setStatus('Connect extension from ToufuLeads first.', 'error');
@@ -578,6 +684,14 @@
             render();
             return;
         }
+
+        const mode = state.filters.mode === 'update_existing_only' ? 'update_existing_only' : 'insert_new';
+
+        setStatus('Checking existing leads in database...', 'neutral');
+        render();
+        const existingSync = await syncExistingPlaceIds();
+        const serverUserPlaceIds = existingSync.userPlaceIds;
+        const serverCampaignPlaceIds = existingSync.campaignPlaceIds;
 
         const feed = document.querySelector('div[role="feed"]');
         if (!feed) {
@@ -591,7 +705,27 @@
                             : cleanText(panel.querySelector('h1.DUwDvf, h1')?.textContent) || '',
                 };
                 const singleLead = extractLeadFromPanel(panel, fakeAnchor);
-                if (singleLead && !seenPlaceIds.has(singleLead.place_id)) {
+                if (!singleLead) {
+                    setStatus('Place unreadable.', 'neutral');
+                    render();
+                    return;
+                }
+
+                if (mode === 'insert_new' && serverUserPlaceIds.has(singleLead.place_id)) {
+                    state.stats.duplicates += 1;
+                    setStatus(`Skipped duplicate: ${singleLead.name}`, 'neutral');
+                    render();
+                    return;
+                }
+
+                if (mode === 'update_existing_only' && !serverCampaignPlaceIds.has(singleLead.place_id)) {
+                    state.stats.skipped += 1;
+                    setStatus(`Skipped new place (update mode): ${singleLead.name}`, 'neutral');
+                    render();
+                    return;
+                }
+
+                if (!seenPlaceIds.has(singleLead.place_id)) {
                     seenPlaceIds.add(singleLead.place_id);
                     queue.push(singleLead);
                     state.stats.scraped += 1;
@@ -600,10 +734,15 @@
                     render();
                     await flushQueue(true);
                     if (state.statusTone !== 'error') {
-                        setStatus(`Synced ${state.stats.synced} lead.`, 'success');
+                        setStatus(
+                            mode === 'update_existing_only'
+                                ? `Updated ${state.stats.synced} lead.`
+                                : `Synced ${state.stats.synced} lead.`,
+                            'success',
+                        );
                     }
                 } else {
-                    setStatus('Place already captured or unreadable.', 'neutral');
+                    setStatus('Place already captured in this session.', 'neutral');
                 }
                 render();
                 return;
@@ -614,12 +753,27 @@
             return;
         }
 
+        seenCardKeys.clear();
+        seenPlaceIds.clear();
+        state.stats = {
+            scraped: 0,
+            queued: queue.length,
+            synced: 0,
+            duplicates: 0,
+            skipped: 0,
+        };
         state.running = true;
-        setStatus('Scraping Google Maps results...', 'neutral');
+        setStatus(
+            mode === 'update_existing_only'
+                ? 'Refreshing existing leads on Google Maps...'
+                : 'Scraping new leads from Google Maps...',
+            'neutral',
+        );
         render();
 
         let stagnantTicks = 0;
         let runCaptured = 0;
+        let stopReason = 'user';
         let lastScrollHeight = feed.scrollHeight;
 
         try {
@@ -644,6 +798,28 @@
                         continue;
                     }
 
+                    if (mode === 'insert_new' && serverUserPlaceIds.has(prePlaceId)) {
+                        if (cardKey) seenCardKeys.add(cardKey);
+                        seenPlaceIds.add(prePlaceId);
+                        state.stats.duplicates += 1;
+                        setStatus(`Skipping existing (${state.stats.duplicates} dupes)...`, 'neutral');
+                        render();
+                        continue;
+                    }
+
+                    if (
+                        mode === 'update_existing_only' &&
+                        !prePlaceId.startsWith('gm_') &&
+                        !serverCampaignPlaceIds.has(prePlaceId)
+                    ) {
+                        if (cardKey) seenCardKeys.add(cardKey);
+                        seenPlaceIds.add(prePlaceId);
+                        state.stats.skipped += 1;
+                        setStatus('Skipping new business (update only)...', 'neutral');
+                        render();
+                        continue;
+                    }
+
                     if (cardKey) seenCardKeys.add(cardKey);
 
                     const expectedName =
@@ -659,7 +835,29 @@
                     if (!state.running) break;
 
                     const lead = extractLeadFromPanel(panel, anchor);
-                    if (lead && !seenPlaceIds.has(lead.place_id)) {
+                    if (!lead) {
+                        continue;
+                    }
+
+                    if (mode === 'insert_new' && serverUserPlaceIds.has(lead.place_id)) {
+                        seenPlaceIds.add(lead.place_id);
+                        seenPlaceIds.add(prePlaceId);
+                        state.stats.duplicates += 1;
+                        setStatus(`Skipping existing: ${lead.name}`, 'neutral');
+                        render();
+                        continue;
+                    }
+
+                    if (mode === 'update_existing_only' && !serverCampaignPlaceIds.has(lead.place_id)) {
+                        seenPlaceIds.add(lead.place_id);
+                        seenPlaceIds.add(prePlaceId);
+                        state.stats.skipped += 1;
+                        setStatus(`Skipped new: ${lead.name}`, 'neutral');
+                        render();
+                        continue;
+                    }
+
+                    if (!seenPlaceIds.has(lead.place_id)) {
                         seenPlaceIds.add(lead.place_id);
                         seenPlaceIds.add(prePlaceId);
 
@@ -693,12 +891,18 @@
                             rating: lead.rating,
                         };
                         processedInPass += 1;
-                        setStatus(`Captured: ${lead.name}`, 'neutral');
+                        setStatus(
+                            mode === 'update_existing_only'
+                                ? `Refreshing: ${lead.name}`
+                                : `Captured: ${lead.name}`,
+                            'neutral',
+                        );
                         render();
 
                         if (queue.length >= BATCH_SIZE) {
                             const ok = await flushQueue(false);
                             if (!ok) {
+                                stopReason = 'error';
                                 state.running = false;
                                 break;
                             }
@@ -708,7 +912,7 @@
                             state.filters.limit > 0 &&
                             runCaptured >= state.filters.limit
                         ) {
-                            setStatus(`Reached target limit (${state.filters.limit}).`, 'success');
+                            stopReason = 'limit';
                             state.running = false;
                             break;
                         }
@@ -720,48 +924,80 @@
                 if (!state.running) break;
 
                 if (hasEndOfListBanner(feed) && processedInPass === 0) {
-                    setStatus('Reached the end of the list.', 'success');
-                    break;
-                }
-
-                const step = Math.max(Math.floor(feed.clientHeight * 0.85), 450);
-                feed.scrollTop += step;
-
-                await sleep(randomBetween(800, 1600));
-
-                const currentHeight = feed.scrollHeight;
-                if (currentHeight === lastScrollHeight && processedInPass === 0) {
-                    stagnantTicks += 1;
-                } else {
-                    stagnantTicks = 0;
-                    lastScrollHeight = currentHeight;
-                }
-
-                if (hasEndOfListBanner(feed)) {
-                    // One last pass may capture remaining cards; if none remain on next check, loop exits above
                     const remaining = Array.from(feed.querySelectorAll('a[href*="/maps/place/"]')).some(
                         (a) => !seenCardKeys.has(getCardKey(a)),
                     );
                     if (!remaining) {
-                        setStatus('Reached the end of the list.', 'success');
+                        stopReason = 'end';
+                        break;
+                    }
+                }
+
+                if (processedInPass === 0) {
+                    feed.scrollTop = Math.max(0, feed.scrollHeight - 240);
+                    await sleep(220);
+                    feed.scrollTop = feed.scrollHeight;
+                } else {
+                    const step = Math.max(Math.floor(feed.clientHeight * 0.9), 500);
+                    feed.scrollTop = Math.min(feed.scrollHeight, feed.scrollTop + step);
+                }
+
+                await sleep(randomBetween(1300, 2100));
+
+                const currentHeight = feed.scrollHeight;
+                const loadingNow = isFeedLoading(feed);
+
+                if (currentHeight > lastScrollHeight) {
+                    stagnantTicks = 0;
+                    lastScrollHeight = currentHeight;
+                } else if (loadingNow) {
+                    setStatus('Waiting for Google Maps results...', 'neutral');
+                    render();
+                } else if (processedInPass === 0) {
+                    stagnantTicks += 1;
+                }
+
+                if (hasEndOfListBanner(feed)) {
+                    const remaining = Array.from(feed.querySelectorAll('a[href*="/maps/place/"]')).some(
+                        (a) => !seenCardKeys.has(getCardKey(a)),
+                    );
+                    if (!remaining) {
+                        stopReason = 'end';
                         break;
                     }
                 }
 
                 if (stagnantTicks >= MAX_STAGNANT_TICKS) {
-                    setStatus('No more results loaded. Stopped.', 'success');
+                    stopReason = 'stagnant';
                     break;
                 }
             }
         } finally {
             state.running = false;
             if (queue.length > 0) {
-                setStatus('Flushing remaining leads...', 'neutral');
+                setStatus('Syncing remaining leads...', 'neutral');
                 render();
                 const ok = await flushQueue(true);
-                if (ok && state.statusTone !== 'error') {
-                    setStatus(`Done. Synced ${state.stats.synced} leads.`, 'success');
+                if (!ok) {
+                    stopReason = 'error';
                 }
+            }
+
+            if (stopReason !== 'error') {
+                const verb = mode === 'update_existing_only' ? 'Updated' : 'Synced';
+                const reasonLabel =
+                    stopReason === 'limit'
+                        ? `limit ${state.filters.limit}`
+                        : stopReason === 'end'
+                          ? 'end of list'
+                          : stopReason === 'stagnant'
+                            ? 'no more results'
+                            : 'stopped';
+                const skipNote = state.stats.skipped > 0 ? `, ${state.stats.skipped} skipped` : '';
+                setStatus(
+                    `${verb} ${state.stats.synced} (${reasonLabel}${skipNote}).`,
+                    'success',
+                );
             }
             render();
         }
@@ -854,6 +1090,8 @@
             cursor: grabbing;
         }
         .brand {
+            display: inline-flex;
+            align-items: center;
             font-family: 'Newsreader', Georgia, 'Times New Roman', serif;
             font-size: 20px;
             font-weight: 400;
@@ -861,8 +1099,30 @@
             line-height: 1;
             color: #191919;
         }
+        .brand-logo {
+            height: 22px;
+            width: auto;
+            display: block;
+            object-fit: contain;
+        }
         .hud.collapsed .brand {
             font-size: 16px;
+        }
+        .hud.collapsed .brand-logo {
+            height: 19px;
+        }
+        @keyframes hudReveal {
+            from {
+                opacity: 0;
+                transform: translateY(-5px) scale(0.975);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
+        .animate-reveal {
+            animation: hudReveal 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
         }
         .header-actions {
             display: flex;
@@ -1052,6 +1312,25 @@
             max-height: 196px;
             overflow-y: auto;
             box-shadow: 0 20px 48px rgba(0, 0, 0, 0.14);
+        }
+        .picker-menu::-webkit-scrollbar {
+            width: 5px;
+        }
+        .picker-menu::-webkit-scrollbar-track,
+        .picker-menu::-webkit-scrollbar-corner {
+            background: transparent;
+        }
+        .picker-menu::-webkit-scrollbar-button {
+            display: none;
+            width: 0;
+            height: 0;
+        }
+        .picker-menu::-webkit-scrollbar-thumb {
+            background: rgba(25, 25, 25, 0.14);
+            border-radius: 9999px;
+        }
+        .picker-menu::-webkit-scrollbar-thumb:hover {
+            background: rgba(25, 25, 25, 0.28);
         }
         .picker-item {
             width: 100%;
@@ -1398,6 +1677,7 @@
 
         const mapsQuery = getActiveMapsQuery();
         const activeFilterBadges = [];
+        if (state.filters.mode === 'update_existing_only') activeFilterBadges.push('Update only');
         if (state.filters.waOnly) activeFilterBadges.push('WA only');
         if (state.filters.minRating > 0) activeFilterBadges.push(`${state.filters.minRating}★+`);
         if (state.filters.limit > 0) activeFilterBadges.push(`Max ${state.filters.limit}`);
@@ -1411,9 +1691,32 @@
               }`
             : '';
 
+        const hudLogoUrl =
+            typeof chrome?.runtime?.getURL === 'function'
+                ? chrome.runtime.getURL('icons/toufuleads-horizontal.png')
+                : '';
+
+        const prevFlags = state._prevPanels || {
+            dropdownOpen: false,
+            showOptions: false,
+            showNewCampaign: false,
+        };
+        const animatePicker = state.dropdownOpen && !prevFlags.dropdownOpen;
+        const animateOptions = state.showOptions && !prevFlags.showOptions;
+        const animateNewBox = state.showNewCampaign && !prevFlags.showNewCampaign;
+        state._prevPanels = {
+            dropdownOpen: state.dropdownOpen,
+            showOptions: state.showOptions,
+            showNewCampaign: state.showNewCampaign,
+        };
+
         container.innerHTML = `
             <div class="header" id="hud-drag-handle">
-                <div class="brand">ToufuLeads</div>
+                <div class="brand">${
+                    hudLogoUrl
+                        ? `<img class="brand-logo" src="${escapeHtml(hudLogoUrl)}" alt="ToufuLeads" />`
+                        : 'ToufuLeads'
+                }</div>
                 <div class="header-actions">
                     ${
                         !state.collapsed
@@ -1486,7 +1789,7 @@
 
                         ${
                             state.dropdownOpen && state.campaigns.length > 0
-                                ? `<div class="picker-menu">${campaignItems}</div>`
+                                ? `<div class="picker-menu ${animatePicker ? 'animate-reveal' : ''}">${campaignItems}</div>`
                                 : ''
                         }
                     </div>
@@ -1495,7 +1798,7 @@
                 ${
                     state.showNewCampaign
                         ? `
-                    <form class="new-campaign-box" id="form-new-campaign">
+                    <form class="new-campaign-box ${animateNewBox ? 'animate-reveal' : ''}" id="form-new-campaign">
                         <input class="input" id="new-camp-name" type="text" value="${escapeHtml(
                             mapsQuery,
                         )}" placeholder="Database name *" required />
@@ -1514,7 +1817,18 @@
                 ${
                     state.showOptions
                         ? `
-                    <div class="options-panel">
+                    <div class="options-panel ${animateOptions ? 'animate-reveal' : ''}">
+                        <div class="opt-row">
+                            <span class="opt-label">Mode</span>
+                            <div class="opt-pills">
+                                <button type="button" class="opt-pill ${
+                                    state.filters.mode !== 'update_existing_only' ? 'on' : ''
+                                }" data-opt-mode="insert_new">Add New</button>
+                                <button type="button" class="opt-pill ${
+                                    state.filters.mode === 'update_existing_only' ? 'on' : ''
+                                }" data-opt-mode="update_existing_only">Update Only</button>
+                            </div>
+                        </div>
                         <div class="opt-row">
                             <span class="opt-label">Mobile / WA only</span>
                             <div class="opt-pills">
@@ -1577,15 +1891,13 @@
                     </div>
                     <div class="counter">
                         <div class="counter-val">${state.stats.synced}</div>
-                        <div class="counter-lbl">Synced</div>
+                        <div class="counter-lbl">${
+                            state.filters.mode === 'update_existing_only' ? 'Updated' : 'Synced'
+                        }</div>
                     </div>
                     <div class="counter">
-                        <div class="counter-val">${
-                            state.stats.skipped > 0 ? state.stats.skipped : state.stats.duplicates
-                        }</div>
-                        <div class="counter-lbl">${
-                            state.stats.skipped > 0 ? 'Skipped' : 'Dupes'
-                        }</div>
+                        <div class="counter-val">${state.stats.duplicates}</div>
+                        <div class="counter-lbl">Dupes</div>
                     </div>
                 </div>
 
@@ -1682,6 +1994,17 @@
             state.showOptions = !state.showOptions;
             state.dropdownOpen = false;
             render();
+        });
+
+        shadow.querySelectorAll('[data-opt-mode]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                if (state.running) return;
+                const nextMode = btn.getAttribute('data-opt-mode');
+                state.filters.mode =
+                    nextMode === 'update_existing_only' ? 'update_existing_only' : 'insert_new';
+                savePrefs();
+                render();
+            });
         });
 
         shadow.getElementById('opt-wa-only')?.addEventListener('click', () => {
@@ -1808,8 +2131,22 @@
     }
 
     chrome.storage.onChanged.addListener((changes, areaName) => {
-        if (areaName === 'local' && (changes.sanctumToken || changes.apiBaseUrl)) {
+        if (areaName !== 'local') return;
+
+        if (changes.sanctumToken || changes.apiBaseUrl) {
             refreshAuth();
+            return;
+        }
+
+        const prefsChange = changes[PREFS_STORAGE_KEY];
+        if (prefsChange?.newValue && !state.running) {
+            const nextId = prefsChange.newValue.selectedCampaignId
+                ? String(prefsChange.newValue.selectedCampaignId)
+                : '';
+            if (nextId && nextId !== String(state.selectedCampaignId)) {
+                state.selectedCampaignId = nextId;
+                refreshAuth();
+            }
         }
     });
 

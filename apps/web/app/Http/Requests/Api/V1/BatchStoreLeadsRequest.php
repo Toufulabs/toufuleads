@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Api\V1;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class BatchStoreLeadsRequest extends FormRequest
 {
@@ -23,6 +24,7 @@ class BatchStoreLeadsRequest extends FormRequest
     {
         return [
             'campaign_id' => ['required', 'integer', 'exists:campaigns,id'],
+            'mode' => ['sometimes', 'string', Rule::in(['insert_new', 'update_existing_only'])],
             'leads' => ['required', 'array', 'min:1', 'max:100'],
             'leads.*.place_id' => ['required', 'string', 'max:255'],
             'leads.*.name' => ['required', 'string', 'max:255'],
@@ -31,6 +33,7 @@ class BatchStoreLeadsRequest extends FormRequest
             'leads.*.phone_raw' => ['nullable', 'string', 'max:64'],
             'leads.*.website' => ['nullable', 'string', 'max:512'],
             'leads.*.google_maps_url' => ['nullable', 'string', 'max:1024'],
+            'leads.*.photo_url' => ['nullable', 'string', 'max:1024'],
             'leads.*.rating' => ['nullable', 'numeric', 'min:0', 'max:5'],
             'leads.*.reviews_count' => ['nullable', 'integer', 'min:0'],
             'leads.*.scraped_at' => ['nullable', 'date'],

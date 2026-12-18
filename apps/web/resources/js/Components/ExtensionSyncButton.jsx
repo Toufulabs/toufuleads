@@ -1,41 +1,40 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Loader2, PlugZap, Unplug } from 'lucide-react';
+import { Link } from '@inertiajs/react';
+import { ArrowRight, Check, Download, Loader2, PlugZap, Unplug } from 'lucide-react';
 import { LiquidGlassButton } from './LiquidGlassButton';
+import useAnimatedPresence from '../hooks/useAnimatedPresence';
+import useExtensionSync from '../hooks/useExtensionSync';
 import { useLocale } from '../i18n/LocaleContext';
-
-const STORAGE_ID_KEY = 'toufuleads_extension_id';
-const STORAGE_SYNC_KEY = 'toufuleads_extension_sync';
 
 export default function ExtensionSyncButton({
     placement = 'down',
     fullWidth = false,
     compactPill = false,
     compactRow = false,
+    iconOnly = false,
 }) {
     const { t } = useLocale();
     const [open, setOpen] = useState(false);
-    const [extensionId, setExtensionId] = useState('');
-    const [connected, setConnected] = useState(false);
-    const [syncing, setSyncing] = useState(false);
-    const [feedback, setFeedback] = useState(null);
     const containerRef = useRef(null);
+    const { mounted: popoverMounted, closing: popoverClosing } = useAnimatedPresence(open, 150);
+
+    const {
+        extensionId,
+        connected,
+        syncing,
+        feedback,
+        confirmDisconnect,
+        setConfirmDisconnect,
+        handleExtensionIdChange,
+        handleConnect,
+        handleDisconnect,
+    } = useExtensionSync();
 
     useEffect(() => {
-        const savedId = window.localStorage.getItem(STORAGE_ID_KEY) || '';
-        const savedSync = window.localStorage.getItem(STORAGE_SYNC_KEY);
-        setExtensionId(savedId);
-        if (savedSync) {
-            try {
-                const parsed = JSON.parse(savedSync);
-                setConnected(Boolean(parsed?.connected && savedId));
-            } catch {
-                setConnected(false);
-            }
+        if (!open) {
+            setConfirmDisconnect(false);
+            return undefined;
         }
-    }, []);
-
-    useEffect(() => {
-        if (!open) return;
         const handleClickOutside = (event) => {
             if (containerRef.current && !containerRef.current.contains(event.target)) {
                 setOpen(false);
@@ -50,96 +49,37 @@ export default function ExtensionSyncButton({
             document.removeEventListener('mousedown', handleClickOutside);
             document.removeEventListener('keydown', handleEscape);
         };
-    }, [open]);
+    }, [open, setConfirmDisconnect]);
 
-    const handleExtensionIdChange = (value) => {
-        setExtensionId(value);
-        window.localStorage.setItem(STORAGE_ID_KEY, value.trim());
-    };
-
-    const handleConnect = async (e) => {
-        e.preventDefault();
-        const trimmedId = extensionId.trim();
-        if (!trimmedId) {
-            setFeedback({ type: 'error', message: t.extension.errMissingId });
-            return;
-        }
-
-        window.localStorage.setItem(STORAGE_ID_KEY, trimmedId);
-        setSyncing(true);
-        setFeedback(null);
-
-        try {
-            const { data } = await window.axios.post('/dashboard/extension-token');
-            const payload = {
-                type: 'SYNC_SANCTUM_TOKEN',
-                token: data.token,
-                apiBaseUrl: data.apiBaseUrl,
-                user: data.user,
-            };
-
-            const sendMessage = window.chrome?.runtime?.sendMessage;
-            if (typeof sendMessage !== 'function') {
-                setConnected(false);
-                setFeedback({
-                    type: 'error',
-                    message: t.extension.errNoRuntime,
-                });
-                setSyncing(false);
-                return;
-            }
-
-            window.chrome.runtime.sendMessage(trimmedId, payload, (response) => {
-                const runtimeError = window.chrome?.runtime?.lastError;
-                if (runtimeError || !response?.success) {
-                    setConnected(false);
-                    window.localStorage.removeItem(STORAGE_SYNC_KEY);
-                    setFeedback({
-                        type: 'error',
-                        message:
-                            runtimeError?.message ||
-                            response?.error ||
-                            t.extension.errNoResponse,
-                    });
-                    setSyncing(false);
-                    return;
-                }
-
-                setConnected(true);
-                window.localStorage.setItem(
-                    STORAGE_SYNC_KEY,
-                    JSON.stringify({ connected: true, syncedAt: new Date().toISOString() }),
-                );
-                setFeedback({ type: 'success', message: t.extension.msgSynced });
-                setSyncing(false);
-            });
-        } catch (error) {
-            setConnected(false);
-            setFeedback({
-                type: 'error',
-                message: error?.response?.data?.message || t.extension.errMint,
-            });
-            setSyncing(false);
-        }
-    };
-
-    const handleDisconnect = () => {
-        window.localStorage.removeItem(STORAGE_SYNC_KEY);
-        setConnected(false);
-        setFeedback({ type: 'neutral', message: t.extension.msgCleared });
-    };
-
-    const popoverPosition =
-        placement === 'up'
-            ? 'left-0 bottom-full mb-2.5'
-            : 'right-0 top-full mt-2.5';
+    const popoverPosition = iconOnly
+        ? 'left-full bottom-0 ml-2.5'
+        : placement === 'up'
+          ? 'left-0 bottom-full mb-2.5'
+          : 'right-0 top-full mt-2.5';
 
     return (
         <div
-            className={`relative ${fullWidth || compactRow ? 'w-full' : ''}`}
+            className={`relative ${fullWidth || compactRow ? 'w-full' : ''} ${
+                iconOnly ? 'flex justify-center' : ''
+            }`}
             ref={containerRef}
         >
-            {compactRow ? (
+            {iconOnly ? (
+                <button
+                    type="button"
+                    onClick={() => setOpen((prev) => !prev)}
+                    title={connected ? t.extension.syncedPill : t.extension.connectPill}
+                    aria-label={connected ? t.extension.syncedPill : t.extension.connectPill}
+                    className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-black/[0.08] bg-white text-[#5B5B5B] shadow-[0_6px_18px_rgba(0,0,0,0.05)] hover:border-black/20 hover:text-[#191919] transition-all cursor-pointer"
+                >
+                    <PlugZap className="h-4 w-4" />
+                    <span
+                        className={`absolute right-2 top-2 h-2 w-2 rounded-full ring-2 ring-white ${
+                            connected ? 'bg-emerald-500' : 'bg-zinc-400'
+                        }`}
+                    />
+                </button>
+            ) : compactRow ? (
                 <button
                     type="button"
                     onClick={() => setOpen((prev) => !prev)}
@@ -154,9 +94,14 @@ export default function ExtensionSyncButton({
                 <button
                     type="button"
                     onClick={() => setOpen((prev) => !prev)}
-                    className="inline-flex items-center gap-2 rounded-full border border-black/[0.08] bg-white px-3.5 py-2 text-xs text-[#6B6B66] shadow-[0_6px_20px_rgba(0,0,0,0.05)] hover:text-[#191919] transition-all cursor-pointer"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-black/[0.08] bg-white px-3.5 py-2 text-xs text-[#6B6B66] shadow-[0_6px_20px_rgba(0,0,0,0.05)] hover:text-[#191919] transition-all cursor-pointer"
                 >
-                    <span>
+                    <span
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                            connected ? 'bg-emerald-500' : 'bg-zinc-400'
+                        }`}
+                    />
+                    <span className="truncate">
                         {connected ? t.extension.syncedPill : t.extension.connectPill}
                     </span>
                 </button>
@@ -178,9 +123,15 @@ export default function ExtensionSyncButton({
                 </LiquidGlassButton>
             )}
 
-            {open && (
+            {popoverMounted && (
                 <div
-                    className={`absolute ${popoverPosition} w-[min(320px,calc(100vw-2rem))] rounded-[24px] border border-black/[0.07] bg-white p-5 shadow-[0_24px_60px_rgba(0,0,0,0.12)] z-50`}
+                    className={`absolute ${popoverPosition} w-[min(320px,calc(100vw-2rem))] rounded-[24px] border border-black/[0.07] bg-white p-5 shadow-[0_24px_60px_rgba(0,0,0,0.12)] z-50 will-change-transform ${
+                        iconOnly || placement === 'up' ? 'origin-bottom-left' : 'origin-top-right'
+                    } ${
+                        popoverClosing
+                            ? 'animate-popover-out pointer-events-none'
+                            : 'animate-popover-in pointer-events-auto'
+                    }`}
                 >
                     <div className="flex items-center justify-between">
                         <span className="text-xs font-medium text-[#191919]">
@@ -251,13 +202,39 @@ export default function ExtensionSyncButton({
                                     type="button"
                                     onClick={handleDisconnect}
                                     title={t.extension.disconnectTitle}
-                                    className="rounded-full border border-black/[0.08] p-2 text-zinc-400 hover:bg-zinc-50 hover:text-zinc-700 transition-colors cursor-pointer"
+                                    className={`inline-flex items-center gap-1 rounded-full border transition-all cursor-pointer ${
+                                        confirmDisconnect
+                                            ? 'border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-700'
+                                            : 'border-black/[0.08] p-2 text-zinc-400 hover:bg-zinc-50 hover:text-zinc-700'
+                                    }`}
                                 >
                                     <Unplug className="h-3.5 w-3.5" />
+                                    {confirmDisconnect && (
+                                        <span>{t.extension.disconnectConfirm}</span>
+                                    )}
                                 </button>
                             )}
                         </div>
                     </form>
+
+                    <div className="mt-3.5 flex items-center justify-between border-t border-black/[0.06] pt-3 text-[11px]">
+                        <a
+                            href="/dashboard/extension/download"
+                            className="inline-flex items-center gap-1 text-[#5B5B5B] hover:text-[#191919] transition-colors"
+                        >
+                            <Download className="h-3 w-3" />
+                            <span>{t.extension.downloadBtn}</span>
+                        </a>
+
+                        <Link
+                            href="/extension"
+                            onClick={() => setOpen(false)}
+                            className="inline-flex items-center gap-1 font-medium text-[#191919] hover:opacity-75 transition-opacity"
+                        >
+                            <span>{t.extension.setupGuideLink}</span>
+                            <ArrowRight className="h-3 w-3" />
+                        </Link>
+                    </div>
                 </div>
             )}
         </div>

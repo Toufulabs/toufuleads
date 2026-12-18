@@ -4,20 +4,23 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Models\Lead;
+use App\Services\LeadExportService;
 use App\Services\LeadFilterQuery;
 use App\Services\PhoneNormalizer;
 use App\Services\WebsiteClassifier;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpFoundation\Response;
 
 class LeadController extends Controller
 {
     /**
      * Update a lead's stage, contact details, follow-up date, or outreach timestamp.
      */
-    public function update(Request $request, Lead $lead): RedirectResponse
+    public function update(Request $request, Lead $lead): RedirectResponse|JsonResponse
     {
         abort_unless($lead->user_id === $request->user()->id, 403);
 
@@ -37,6 +40,10 @@ class LeadController extends Controller
             if (array_key_exists($field, $validated)) {
                 $updates[$field] = $validated[$field];
             }
+        }
+
+        if (array_key_exists('status', $updates) && $updates['status'] !== $lead->status) {
+            $updates['pipeline_position'] = null;
         }
 
         if (array_key_exists('phone_raw', $validated)) {
@@ -69,6 +76,76 @@ class LeadController extends Controller
 
         if ($updates !== []) {
             $lead->update($updates);
+        }
+
+        if ($request->wantsJson()) {
+            return response()->json(['ok' => true, 'lead' => $lead->fresh()]);
+        }
+
+        return back();
+    }
+
+    /**
+     * Persist intra-column drag-and-drop order (and optional stage move) for Pipeline cards.
+     */
+    public function reorder(Request $request): RedirectResponse|JsonResponse
+    {
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'lead_id' => ['required', 'integer'],
+            'status' => ['required', Rule::in(['cold', 'warm', 'hot'])],
+            'ordered_ids' => ['required', 'array', 'min:1', 'max:250'],
+            'ordered_ids.*' => ['integer'],
+        ]);
+
+        $lead = Lead::query()->findOrFail((int) $validated['lead_id']);
+        abort_unless($lead->user_id === $user->id, 403);
+
+        $requestedIds = array_values(array_unique(array_map('intval', $validated['ordered_ids'])));
+
+        $ownedIdMap = Lead::query()
+            ->where('user_id', $user->id)
+            ->whereIn('id', $requestedIds)
+            ->pluck('id')
+            ->flip()
+            ->all();
+
+        $orderedOwnedIds = array_values(array_filter(
+            $requestedIds,
+            fn (int $id): bool => isset($ownedIdMap[$id]),
+        ));
+
+        DB::transaction(function () use ($user, $lead, $validated, $orderedOwnedIds): void {
+            $targetStatus = $validated['status'];
+
+            if ($lead->status !== $targetStatus) {
+                $lead->update(['status' => $targetStatus]);
+            }
+
+            if ($orderedOwnedIds === []) {
+                return;
+            }
+
+            $cases = [];
+            $bindings = [];
+            foreach ($orderedOwnedIds as $index => $id) {
+                $cases[] = 'WHEN ? THEN ?';
+                $bindings[] = $id;
+                $bindings[] = $index + 1;
+            }
+
+            $placeholders = implode(', ', array_fill(0, count($orderedOwnedIds), '?'));
+            $caseSql = 'CASE id '.implode(' ', $cases).' ELSE pipeline_position END';
+
+            DB::update(
+                "UPDATE leads SET pipeline_position = {$caseSql}, updated_at = ? WHERE user_id = ? AND id IN ({$placeholders})",
+                [...$bindings, now()->utc()->format('Y-m-d H:i:s'), $user->id, ...$orderedOwnedIds],
+            );
+        });
+
+        if ($request->wantsJson()) {
+            return response()->json(['ok' => true]);
         }
 
         return back();
@@ -105,76 +182,28 @@ class LeadController extends Controller
     }
 
     /**
-     * Export filtered leads as a CSV download.
+     * Return matching lead count for the interactive Export modal preview.
      */
-    public function export(Request $request): StreamedResponse
+    public function exportPreview(Request $request): JsonResponse
     {
         $user = $request->user();
         $filters = LeadFilterQuery::filtersFromRequest($request);
 
-        $filename = 'toufuleads-leads-'.now()->format('Y-m-d').'.csv';
+        $count = LeadFilterQuery::forUser($user, $filters)->count();
 
-        return response()->streamDownload(function () use ($user, $filters): void {
-            $handle = fopen('php://output', 'w');
-            if ($handle === false) {
-                return;
-            }
+        return response()->json(['count' => $count]);
+    }
 
-            // UTF-8 BOM for clean Excel opening
-            fwrite($handle, "\xEF\xBB\xBF");
+    /**
+     * Export filtered leads in CSV, Excel (XLSX), PDF, or JSON format.
+     */
+    public function export(Request $request, LeadExportService $exporter): Response
+    {
+        $user = $request->user();
+        $filters = LeadFilterQuery::filtersFromRequest($request);
+        $format = strtolower((string) $request->string('format', 'csv'));
+        $locale = strtolower((string) $request->string('locale', 'id'));
 
-            fputcsv($handle, [
-                'ID',
-                'Place ID',
-                'Name',
-                'Category',
-                'Address',
-                'Phone Raw',
-                'WhatsApp (628)',
-                'Website',
-                'Website Type',
-                'Google Maps URL',
-                'Rating',
-                'Reviews',
-                'Stage',
-                'Campaign',
-                'Last Contacted',
-                'Next Follow Up',
-                'Notes',
-                'Scraped At',
-            ]);
-
-            LeadFilterQuery::applySort(
-                LeadFilterQuery::forUser($user, $filters)->with('campaign:id,name'),
-                $filters['sort'],
-            )->chunk(200, function ($leads) use ($handle): void {
-                foreach ($leads as $lead) {
-                    fputcsv($handle, [
-                        $lead->id,
-                        $lead->place_id,
-                        $lead->name,
-                        $lead->category,
-                        $lead->address,
-                        $lead->phone_raw,
-                        $lead->phone_wa,
-                        $lead->website,
-                        $lead->website_type,
-                        $lead->google_maps_url,
-                        $lead->rating,
-                        $lead->reviews_count,
-                        $lead->status,
-                        $lead->campaign?->name,
-                        $lead->last_contacted_at?->toIso8601String(),
-                        $lead->next_follow_up_at?->toIso8601String(),
-                        $lead->notes,
-                        $lead->scraped_at?->toIso8601String(),
-                    ]);
-                }
-            });
-
-            fclose($handle);
-        }, $filename, [
-            'Content-Type' => 'text/csv; charset=UTF-8',
-        ]);
+        return $exporter->download($user, $filters, $format, $locale);
     }
 }

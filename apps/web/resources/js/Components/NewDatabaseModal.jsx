@@ -1,13 +1,63 @@
 import { useEffect, useState } from 'react';
 import { router } from '@inertiajs/react';
+import axios from 'axios';
 import { ExternalLink, X } from 'lucide-react';
+import useAnimatedPresence from '../hooks/useAnimatedPresence';
 import { useLocale } from '../i18n/LocaleContext';
+
+const EXTENSION_ID_KEY = 'toufuleads_extension_id';
+
+function notifyExtensionSelectCampaign(campaign) {
+    return new Promise((resolve) => {
+        const extensionId = (window.localStorage.getItem(EXTENSION_ID_KEY) || '').trim();
+        const sendMessage = window.chrome?.runtime?.sendMessage;
+
+        if (!extensionId || typeof sendMessage !== 'function' || !campaign?.id) {
+            resolve(false);
+            return;
+        }
+
+        let settled = false;
+        const fallbackTimer = setTimeout(() => {
+            if (!settled) {
+                settled = true;
+                resolve(false);
+            }
+        }, 400);
+
+        try {
+            sendMessage(
+                extensionId,
+                {
+                    type: 'SELECT_CAMPAIGN',
+                    campaignId: campaign.id,
+                    campaign,
+                },
+                (response) => {
+                    void window.chrome?.runtime?.lastError;
+                    if (!settled) {
+                        settled = true;
+                        clearTimeout(fallbackTimer);
+                        resolve(Boolean(response?.success));
+                    }
+                },
+            );
+        } catch {
+            if (!settled) {
+                settled = true;
+                clearTimeout(fallbackTimer);
+                resolve(false);
+            }
+        }
+    });
+}
 
 const inputClasses =
     'w-full rounded-2xl border border-black/[0.08] bg-[#F8F8F8] px-4 py-2.5 text-sm text-[#191919] placeholder:text-[#8D8D8D] transition-colors focus:border-black/25 focus:bg-white focus:outline-none';
 
 export default function NewDatabaseModal({ open, onClose }) {
     const { t } = useLocale();
+    const { mounted, closing } = useAnimatedPresence(open, 180);
     const [keyword, setKeyword] = useState('');
     const [location, setLocation] = useState('');
     const [customName, setCustomName] = useState('');
@@ -30,7 +80,7 @@ export default function NewDatabaseModal({ open, onClose }) {
         return () => document.removeEventListener('keydown', onKeyDown);
     }, [open, onClose]);
 
-    if (!open) return null;
+    if (!mounted) return null;
 
     const suggestedName = [keyword.trim(), location.trim()].filter(Boolean).join(' · ');
     const finalName = nameTouched ? customName.trim() : suggestedName || customName.trim();
@@ -40,7 +90,7 @@ export default function NewDatabaseModal({ open, onClose }) {
         ? `https://www.google.com/maps/search/${encodeURIComponent(mapsSearchQuery)}`
         : 'https://www.google.com/maps';
 
-    const handleSubmit = (openMapsAfter) => {
+    const handleSubmit = async (openMapsAfter) => {
         if (!finalName) {
             setError(t.newDbModal.errRequired);
             return;
@@ -48,40 +98,68 @@ export default function NewDatabaseModal({ open, onClose }) {
         setError('');
         setSubmitting(true);
 
-        if (openMapsAfter) {
-            window.open(mapsUrl, '_blank', 'noopener,noreferrer');
+        // Open tab synchronously inside click gesture so browser popup blockers never block it
+        const mapsTab = openMapsAfter ? window.open('about:blank', '_blank') : null;
+        if (mapsTab) {
+            try {
+                mapsTab.opener = null;
+            } catch {
+                // Cross-browser safe guard
+            }
         }
 
-        router.post(
-            '/campaigns',
-            {
+        try {
+            const { data } = await axios.post('/campaigns', {
                 name: finalName,
                 keyword: keyword.trim() || null,
                 location: location.trim() || null,
                 open_in_dashboard: true,
-            },
-            {
-                preserveScroll: true,
-                onSuccess: () => {
-                    setSubmitting(false);
-                    onClose();
-                },
-                onError: (errors) => {
-                    setSubmitting(false);
-                    setError(errors?.name || t.newDbModal.errCreate);
-                },
-            },
-        );
+            });
+
+            if (data?.campaign) {
+                await notifyExtensionSelectCampaign(data.campaign);
+            }
+
+            if (mapsTab && !mapsTab.closed) {
+                mapsTab.location.href = mapsUrl;
+            }
+
+            setSubmitting(false);
+            onClose();
+
+            if (data?.redirect_url) {
+                router.visit(data.redirect_url);
+            } else {
+                router.reload();
+            }
+        } catch (err) {
+            if (mapsTab && !mapsTab.closed) {
+                mapsTab.close();
+            }
+            setSubmitting(false);
+            const validationErr = err?.response?.data?.errors?.name?.[0];
+            setError(validationErr || err?.response?.data?.message || t.newDbModal.errCreate);
+        }
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div
+            className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${
+                closing ? 'pointer-events-none' : 'pointer-events-auto'
+            }`}
+        >
             <div
-                className="fixed inset-0 bg-zinc-950/20 backdrop-blur-[3px]"
+                className={`fixed inset-0 bg-zinc-950/20 backdrop-blur-[2px] ${
+                    closing ? 'animate-backdrop-out' : 'animate-backdrop-in'
+                }`}
                 onClick={onClose}
             />
 
-            <div className="relative z-10 max-h-[90vh] w-full max-w-[420px] overflow-y-auto rounded-[30px] border border-black/[0.06] bg-white p-6 sm:p-7 shadow-[0_30px_90px_rgba(0,0,0,0.14)]">
+            <div
+                className={`relative z-10 max-h-[90vh] w-full max-w-[420px] overflow-y-auto rounded-[30px] border border-black/[0.06] bg-white p-6 sm:p-7 shadow-[0_30px_90px_rgba(0,0,0,0.14)] will-change-transform ${
+                    closing ? 'animate-modal-out' : 'animate-modal-in'
+                }`}
+            >
                 <div className="flex items-center justify-between gap-3">
                     <h2 className="font-serif text-[26px] leading-tight tracking-[-0.02em] text-[#191919]">
                         {t.newDbModal.title}

@@ -7,6 +7,7 @@ const STORAGE_KEYS = {
     TOKEN: 'sanctumToken',
     API_BASE_URL: 'apiBaseUrl',
     USER: 'user',
+    HUD_PREFS: 'toufuleads_hud_prefs',
 };
 
 function normalizeOrigin(rawUrl) {
@@ -59,10 +60,32 @@ async function apiRequest(apiBaseUrl, token, path, options = {}) {
     return data;
 }
 
-async function handleExternalTokenSync(message, sender) {
+async function handleExternalMessage(message, sender) {
     const senderOrigin = sender.origin || normalizeOrigin(sender.url || '');
     if (!ALLOWED_ORIGINS.has(senderOrigin)) {
         return { success: false, error: 'Unauthorized origin.' };
+    }
+
+    if (message?.type === 'SELECT_CAMPAIGN') {
+        const campaignId = message.campaignId ? String(message.campaignId).trim() : '';
+        if (!campaignId) {
+            return { success: false, error: 'Missing campaignId.' };
+        }
+
+        const existing = await chrome.storage.local.get([STORAGE_KEYS.HUD_PREFS]);
+        const prevPrefs =
+            existing?.[STORAGE_KEYS.HUD_PREFS] && typeof existing[STORAGE_KEYS.HUD_PREFS] === 'object'
+                ? existing[STORAGE_KEYS.HUD_PREFS]
+                : {};
+
+        await chrome.storage.local.set({
+            [STORAGE_KEYS.HUD_PREFS]: {
+                ...prevPrefs,
+                selectedCampaignId: campaignId,
+            },
+        });
+
+        return { success: true, selectedCampaignId: campaignId };
     }
 
     if (!message || message.type !== 'SYNC_SANCTUM_TOKEN') {
@@ -158,10 +181,28 @@ async function handleInternalMessage(message) {
             };
         }
 
+        case 'FETCH_EXISTING_PLACE_IDS': {
+            const payload = message.payload || {};
+            const campaignId = payload.campaign_id ? Number(payload.campaign_id) : '';
+            const qs = campaignId ? `?campaign_id=${encodeURIComponent(campaignId)}` : '';
+            const data = await apiRequest(apiBaseUrl, sanctumToken, `/api/v1/leads/place-ids${qs}`, {
+                method: 'GET',
+            });
+
+            return {
+                success: true,
+                user_place_ids: Array.isArray(data.user_place_ids) ? data.user_place_ids : [],
+                campaign_place_ids: Array.isArray(data.campaign_place_ids)
+                    ? data.campaign_place_ids
+                    : [],
+            };
+        }
+
         case 'SYNC_LEADS_BATCH': {
             const payload = message.payload || {};
             const campaignId = Number(payload.campaign_id);
             const leads = Array.isArray(payload.leads) ? payload.leads : [];
+            const mode = payload.mode === 'update_existing_only' ? 'update_existing_only' : 'insert_new';
 
             if (!campaignId || leads.length === 0) {
                 return { success: false, error: 'Campaign and non-empty leads batch required.' };
@@ -171,6 +212,7 @@ async function handleInternalMessage(message) {
                 method: 'POST',
                 body: JSON.stringify({
                     campaign_id: campaignId,
+                    mode,
                     leads,
                 }),
             });
@@ -178,6 +220,7 @@ async function handleInternalMessage(message) {
             return {
                 success: true,
                 campaign_id: data.campaign_id,
+                mode: data.mode || mode,
                 summary: data.summary,
             };
         }
@@ -188,12 +231,12 @@ async function handleInternalMessage(message) {
 }
 
 chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
-    handleExternalTokenSync(message, sender)
+    handleExternalMessage(message, sender)
         .then(sendResponse)
         .catch((err) => {
             sendResponse({
                 success: false,
-                error: err?.message || 'Failed to sync Sanctum token.',
+                error: err?.message || 'Failed to handle external extension message.',
             });
         });
 

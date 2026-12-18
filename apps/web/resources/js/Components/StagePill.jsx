@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
+import useAnimatedPresence from '../hooks/useAnimatedPresence';
 
 export const STAGE_CONFIG = {
     cold: {
@@ -24,9 +25,10 @@ export const STAGE_CONFIG = {
 
 const OPTIONS = [STAGE_CONFIG.cold, STAGE_CONFIG.warm, STAGE_CONFIG.hot];
 
-export default function StagePill({ value, onChange }) {
+export default function StagePill({ value, onChange, revealOnGroupHover = false }) {
     const [open, setOpen] = useState(false);
     const rootRef = useRef(null);
+    const { mounted: menuMounted, closing: menuClosing } = useAnimatedPresence(open, 150);
     const current = STAGE_CONFIG[value] || STAGE_CONFIG.cold;
 
     useEffect(() => {
@@ -50,7 +52,13 @@ export default function StagePill({ value, onChange }) {
     return (
         <div
             ref={rootRef}
-            className="relative inline-block"
+            className={`relative inline-block transition-opacity duration-150 ${
+                menuMounted ? 'z-20 opacity-100 pointer-events-auto' : ''
+            } ${
+                revealOnGroupHover && !menuMounted
+                    ? 'opacity-100 pointer-events-auto lg:opacity-0 lg:pointer-events-none lg:group-hover:opacity-100 lg:group-hover:pointer-events-auto lg:group-focus-within:opacity-100 lg:group-focus-within:pointer-events-auto'
+                    : ''
+            }`}
             onClick={(e) => e.stopPropagation()}
         >
             <button
@@ -60,11 +68,21 @@ export default function StagePill({ value, onChange }) {
             >
                 <span className={`h-1.5 w-1.5 rounded-full ${current.dotClass}`} />
                 <span>{current.label}</span>
-                <ChevronDown className="h-3 w-3 opacity-45" />
+                <ChevronDown
+                    className={`h-3 w-3 opacity-45 transition-transform duration-200 ${
+                        open ? 'rotate-180' : ''
+                    }`}
+                />
             </button>
 
-            {open && (
-                <div className="absolute right-0 top-full z-10 mt-1.5 w-28 rounded-2xl border border-black/[0.08] bg-white p-1 shadow-[0_14px_34px_rgba(0,0,0,0.09)]">
+            {menuMounted && (
+                <div
+                    className={`absolute right-0 top-full z-10 mt-1.5 w-28 origin-top-right rounded-2xl border border-black/[0.08] bg-white p-1 shadow-[0_14px_34px_rgba(0,0,0,0.09)] will-change-transform ${
+                        menuClosing
+                            ? 'animate-popover-out pointer-events-none'
+                            : 'animate-popover-in pointer-events-auto'
+                    }`}
+                >
                     {OPTIONS.map((opt) => (
                         <button
                             key={opt.value}
