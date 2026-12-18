@@ -1,0 +1,245 @@
+import { useState } from 'react';
+import { Head, router, useForm } from '@inertiajs/react';
+import { Plus, Trash2, X } from 'lucide-react';
+import AppLayout from '../../Layouts/AppLayout';
+import { LiquidGlassButton } from '../../Components/LiquidGlassButton';
+import { useLocale } from '../../i18n/LocaleContext';
+
+const campaignStatuses = ['active', 'paused', 'archived'];
+
+const inputClasses =
+    'w-full rounded-2xl border border-black/[0.08] bg-[#F8F8F8] px-4 py-2.5 text-sm text-[#191919] placeholder:text-[#8D8D8D] transition-colors focus:border-black/25 focus:bg-white focus:outline-none';
+
+export default function CampaignsIndex({ campaigns }) {
+    const { t } = useLocale();
+    const [showCreateForm, setShowCreateForm] = useState(false);
+    const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+
+    const { data, setData, post, processing, errors, reset } = useForm({
+        name: '',
+        keyword: '',
+        location: '',
+    });
+
+    const handleCreate = (e) => {
+        e.preventDefault();
+        post('/campaigns', {
+            preserveScroll: true,
+            onSuccess: () => {
+                reset();
+                setShowCreateForm(false);
+            },
+        });
+    };
+
+    const handleStatusChange = (campaignId, status) => {
+        router.patch(
+            `/campaigns/${campaignId}`,
+            { status },
+            { preserveScroll: true, preserveState: true },
+        );
+    };
+
+    const handleDeleteCampaign = (campaignId) => {
+        if (confirmDeleteId !== campaignId) {
+            setConfirmDeleteId(campaignId);
+            return;
+        }
+        router.delete(`/campaigns/${campaignId}`, {
+            preserveScroll: true,
+            onSuccess: () => setConfirmDeleteId(null),
+        });
+    };
+
+    return (
+        <AppLayout>
+            <Head title={t.databasesPage.title} />
+
+            <header className="flex flex-wrap items-center justify-between gap-4">
+                <h1 className="font-serif font-normal text-3xl sm:text-[36px] leading-[1.08] tracking-[-0.02em] text-[#191919]">
+                    {t.databasesPage.heading}
+                </h1>
+
+                <LiquidGlassButton
+                    type="button"
+                    size="compact"
+                    onClick={() => setShowCreateForm((prev) => !prev)}
+                >
+                    {showCreateForm ? (
+                        <>
+                            <X className="h-3.5 w-3.5 text-[#5B5B5B]" />
+                            <span>{t.common.cancel}</span>
+                        </>
+                    ) : (
+                        <>
+                            <Plus className="h-3.5 w-3.5 text-[#5B5B5B]" />
+                            <span>{t.databasesPage.newButton}</span>
+                        </>
+                    )}
+                </LiquidGlassButton>
+            </header>
+
+            {showCreateForm && (
+                <form
+                    onSubmit={handleCreate}
+                    className="mt-5 max-w-xl rounded-[28px] border border-black/[0.05] bg-white p-6 shadow-[0_20px_60px_rgba(0,0,0,0.05)]"
+                >
+                    <div className="space-y-3.5">
+                        <div>
+                            <label
+                                htmlFor="campaign-name"
+                                className="mb-1 block text-xs font-medium text-[#5B5B5B]"
+                            >
+                                {t.databasesPage.nameLabel}
+                            </label>
+                            <input
+                                id="campaign-name"
+                                type="text"
+                                value={data.name}
+                                onChange={(e) => setData('name', e.target.value)}
+                                placeholder={t.databasesPage.namePlaceholder}
+                                required
+                                autoFocus
+                                className={inputClasses}
+                            />
+                            {errors.name && (
+                                <p className="mt-1 text-xs text-rose-600">{errors.name}</p>
+                            )}
+                        </div>
+
+                        <div className="grid gap-3.5 sm:grid-cols-2">
+                            <div>
+                                <label
+                                    htmlFor="campaign-keyword"
+                                    className="mb-1 block text-xs font-medium text-[#5B5B5B]"
+                                >
+                                    {t.databasesPage.typeLabel}
+                                </label>
+                                <input
+                                    id="campaign-keyword"
+                                    type="text"
+                                    value={data.keyword}
+                                    onChange={(e) => setData('keyword', e.target.value)}
+                                    placeholder={t.databasesPage.typePlaceholder}
+                                    className={inputClasses}
+                                />
+                            </div>
+
+                            <div>
+                                <label
+                                    htmlFor="campaign-location"
+                                    className="mb-1 block text-xs font-medium text-[#5B5B5B]"
+                                >
+                                    {t.databasesPage.locationLabel}
+                                </label>
+                                <input
+                                    id="campaign-location"
+                                    type="text"
+                                    value={data.location}
+                                    onChange={(e) => setData('location', e.target.value)}
+                                    placeholder={t.databasesPage.locationPlaceholder}
+                                    className={inputClasses}
+                                />
+                            </div>
+                        </div>
+
+                        <div className="pt-1 flex justify-end">
+                            <button
+                                type="submit"
+                                disabled={processing}
+                                className="h-10 rounded-full bg-[#191919] px-5 text-xs font-medium text-white shadow-[0_8px_20px_rgba(0,0,0,0.14)] hover:bg-[#262626] disabled:opacity-50 cursor-pointer"
+                            >
+                                {processing ? t.common.creating : t.common.create}
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            )}
+
+            <section className="mt-5 rounded-[28px] border border-black/[0.05] bg-white px-5 py-2 shadow-[0_20px_60px_rgba(0,0,0,0.045)]">
+                {campaigns.length === 0 ? (
+                    <div className="py-16 text-center text-xs text-[#8D8D8D]">
+                        {t.databasesPage.empty}
+                    </div>
+                ) : (
+                    <div className="divide-y divide-black/[0.045]">
+                        {campaigns.map((campaign) => (
+                            <div
+                                key={campaign.id}
+                                className="flex flex-wrap items-center justify-between gap-4 py-4"
+                            >
+                                <div
+                                    onClick={() =>
+                                        router.get('/dashboard', {
+                                            campaign_id: campaign.id,
+                                        })
+                                    }
+                                    className="min-w-0 basis-full sm:basis-auto sm:min-w-[200px] flex-1 cursor-pointer hover:opacity-75 transition-opacity"
+                                >
+                                    <div className="text-[15px] font-medium text-[#191919]">
+                                        {campaign.name}
+                                    </div>
+                                    <div className="mt-1 flex flex-wrap items-center gap-2.5 font-mono text-[11px] text-[#8D8D8D]">
+                                        <span className="text-[#191919]">
+                                            {campaign.total_leads_count} {t.databasesPage.total}
+                                        </span>
+                                        <span>· {campaign.cold_leads_count} cold</span>
+                                        <span>· {campaign.warm_leads_count} warm</span>
+                                        <span>· {campaign.hot_leads_count} hot</span>
+                                    </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <div className="inline-flex items-center gap-0.5 rounded-full bg-[#F4F5F4] p-1">
+                                        {campaignStatuses.map((statusOption) => {
+                                            const active = campaign.status === statusOption;
+                                            return (
+                                                <button
+                                                    key={statusOption}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        handleStatusChange(
+                                                            campaign.id,
+                                                            statusOption,
+                                                        )
+                                                    }
+                                                    className={`rounded-full px-3 py-1 text-[11px] capitalize transition-all cursor-pointer ${
+                                                        active
+                                                            ? 'bg-white font-medium text-[#191919] shadow-2xs'
+                                                            : 'text-[#8D8D8D] hover:text-[#191919]'
+                                                    }`}
+                                                >
+                                                    {t.databasesPage.statuses[statusOption]}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => handleDeleteCampaign(campaign.id)}
+                                        title={
+                                            confirmDeleteId === campaign.id
+                                                ? t.common.confirm
+                                                : t.common.delete
+                                        }
+                                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] transition-colors cursor-pointer ${
+                                            confirmDeleteId === campaign.id
+                                                ? 'bg-rose-600 text-white font-medium'
+                                                : 'text-[#9A9A9A] hover:bg-rose-50 hover:text-rose-600'
+                                        }`}
+                                    >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                        {confirmDeleteId === campaign.id && (
+                                            <span>{t.common.confirm}</span>
+                                        )}
+                                    </button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </section>
+        </AppLayout>
+    );
+}

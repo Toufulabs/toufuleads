@@ -1,0 +1,220 @@
+const ALLOWED_ORIGINS = new Set([
+    'http://localhost:8000',
+    'http://127.0.0.1:8000',
+]);
+
+const STORAGE_KEYS = {
+    TOKEN: 'sanctumToken',
+    API_BASE_URL: 'apiBaseUrl',
+    USER: 'user',
+};
+
+function normalizeOrigin(rawUrl) {
+    try {
+        return new URL(rawUrl).origin;
+    } catch {
+        return '';
+    }
+}
+
+async function getStoredAuth() {
+    const result = await chrome.storage.local.get([
+        STORAGE_KEYS.TOKEN,
+        STORAGE_KEYS.API_BASE_URL,
+        STORAGE_KEYS.USER,
+    ]);
+
+    return {
+        sanctumToken: result[STORAGE_KEYS.TOKEN] || '',
+        apiBaseUrl: (result[STORAGE_KEYS.API_BASE_URL] || '').replace(/\/+$/, ''),
+        user: result[STORAGE_KEYS.USER] || null,
+    };
+}
+
+async function apiRequest(apiBaseUrl, token, path, options = {}) {
+    const url = `${apiBaseUrl.replace(/\/+$/, '')}${path}`;
+    const response = await fetch(url, {
+        ...options,
+        headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+            ...(options.headers || {}),
+        },
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (response.status === 401) {
+        await chrome.storage.local.remove([STORAGE_KEYS.TOKEN, STORAGE_KEYS.USER]);
+    }
+
+    if (!response.ok) {
+        const error = new Error(data.message || `Request failed with status ${response.status}`);
+        error.status = response.status;
+        error.errors = data.errors || null;
+        throw error;
+    }
+
+    return data;
+}
+
+async function handleExternalTokenSync(message, sender) {
+    const senderOrigin = sender.origin || normalizeOrigin(sender.url || '');
+    if (!ALLOWED_ORIGINS.has(senderOrigin)) {
+        return { success: false, error: 'Unauthorized origin.' };
+    }
+
+    if (!message || message.type !== 'SYNC_SANCTUM_TOKEN') {
+        return { success: false, error: 'Unsupported message type.' };
+    }
+
+    const token = typeof message.token === 'string' ? message.token.trim() : '';
+    if (!token) {
+        return { success: false, error: 'Missing Sanctum token.' };
+    }
+
+    const candidateBaseUrl =
+        typeof message.apiBaseUrl === 'string' && message.apiBaseUrl.trim()
+            ? message.apiBaseUrl.trim().replace(/\/+$/, '')
+            : senderOrigin;
+
+    if (!ALLOWED_ORIGINS.has(normalizeOrigin(candidateBaseUrl))) {
+        return { success: false, error: 'Disallowed API base URL.' };
+    }
+
+    const verification = await apiRequest(candidateBaseUrl, token, '/api/v1/user/verify', {
+        method: 'GET',
+    });
+
+    if (!verification?.authenticated) {
+        return { success: false, error: 'Token verification returned unauthenticated.' };
+    }
+
+    const user = verification.user || message.user || null;
+
+    await chrome.storage.local.set({
+        [STORAGE_KEYS.TOKEN]: token,
+        [STORAGE_KEYS.API_BASE_URL]: candidateBaseUrl,
+        [STORAGE_KEYS.USER]: user,
+    });
+
+    return {
+        success: true,
+        user,
+        campaigns: verification.campaigns || [],
+    };
+}
+
+async function handleInternalMessage(message) {
+    const { sanctumToken, apiBaseUrl } = await getStoredAuth();
+
+    if (!sanctumToken || !apiBaseUrl) {
+        return {
+            success: false,
+            unauthenticated: true,
+            error: 'Not connected. Sync from the ToufuLeads dashboard.',
+        };
+    }
+
+    switch (message?.type) {
+        case 'VERIFY_AUTH': {
+            const data = await apiRequest(apiBaseUrl, sanctumToken, '/api/v1/user/verify', {
+                method: 'GET',
+            });
+
+            if (data.user) {
+                await chrome.storage.local.set({ [STORAGE_KEYS.USER]: data.user });
+            }
+
+            return {
+                success: true,
+                authenticated: Boolean(data.authenticated),
+                apiBaseUrl,
+                user: data.user || null,
+                campaigns: data.campaigns || [],
+            };
+        }
+
+        case 'CREATE_CAMPAIGN': {
+            const payload = message.payload || {};
+            const name = typeof payload.name === 'string' ? payload.name.trim() : '';
+            if (!name) {
+                return { success: false, error: 'Campaign name is required.' };
+            }
+
+            const data = await apiRequest(apiBaseUrl, sanctumToken, '/api/v1/campaigns', {
+                method: 'POST',
+                body: JSON.stringify({
+                    name,
+                    keyword: payload.keyword ? String(payload.keyword).trim() : null,
+                    location: payload.location ? String(payload.location).trim() : null,
+                }),
+            });
+
+            return {
+                success: true,
+                campaign: data.data,
+            };
+        }
+
+        case 'SYNC_LEADS_BATCH': {
+            const payload = message.payload || {};
+            const campaignId = Number(payload.campaign_id);
+            const leads = Array.isArray(payload.leads) ? payload.leads : [];
+
+            if (!campaignId || leads.length === 0) {
+                return { success: false, error: 'Campaign and non-empty leads batch required.' };
+            }
+
+            const data = await apiRequest(apiBaseUrl, sanctumToken, '/api/v1/leads/batch', {
+                method: 'POST',
+                body: JSON.stringify({
+                    campaign_id: campaignId,
+                    leads,
+                }),
+            });
+
+            return {
+                success: true,
+                campaign_id: data.campaign_id,
+                summary: data.summary,
+            };
+        }
+
+        default:
+            return { success: false, error: 'Unknown internal message type.' };
+    }
+}
+
+chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
+    handleExternalTokenSync(message, sender)
+        .then(sendResponse)
+        .catch((err) => {
+            sendResponse({
+                success: false,
+                error: err?.message || 'Failed to sync Sanctum token.',
+            });
+        });
+
+    return true;
+});
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (sender.id !== chrome.runtime.id) {
+        sendResponse({ success: false, error: 'Unauthorized sender.' });
+        return false;
+    }
+
+    handleInternalMessage(message)
+        .then(sendResponse)
+        .catch((err) => {
+            sendResponse({
+                success: false,
+                unauthenticated: err?.status === 401,
+                error: err?.message || 'Extension API request failed.',
+            });
+        });
+
+    return true;
+});

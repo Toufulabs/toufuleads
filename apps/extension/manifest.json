@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "ToufuLeads — Google Maps Lead Extractor",
+  "version": "0.1.1",
+  "description": "Extract and sync Google Maps business leads directly to your ToufuLeads dashboard.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://www.google.com/maps/*",
+    "http://localhost:8000/*",
+    "http://127.0.0.1:8000/*"
+  ],
+  "externally_connectable": {
+    "matches": [
+      "http://localhost:8000/*",
+      "http://127.0.0.1:8000/*"
+    ]
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.google.com/maps/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
