@@ -12,6 +12,20 @@ class Lead extends Model
     use HasFactory;
 
     /**
+     * Lead source type values.
+     */
+    public const SOURCE_GOOGLE_MAPS = 'google_maps';
+    public const SOURCE_AI_WEB_SEARCH = 'ai_web_search';
+    public const SOURCE_MANUAL = 'manual';
+
+    /**
+     * Lead entity type values.
+     */
+    public const ENTITY_BUSINESS = 'business';
+    public const ENTITY_CREATOR = 'creator';
+    public const ENTITY_ORGANIZATION = 'organization';
+
+    /**
      * The attributes that are mass assignable.
      *
      * @var list<string>
@@ -20,6 +34,8 @@ class Lead extends Model
         'user_id',
         'campaign_id',
         'place_id',
+        'source_type',
+        'entity_type',
         'name',
         'category',
         'address',
@@ -37,6 +53,7 @@ class Lead extends Model
         'last_contacted_at',
         'next_follow_up_at',
         'scraped_at',
+        'meta',
     ];
 
     /**
@@ -65,6 +82,7 @@ class Lead extends Model
             'last_contacted_at' => 'datetime',
             'next_follow_up_at' => 'datetime',
             'scraped_at' => 'datetime',
+            'meta' => 'array',
         ];
     }
 

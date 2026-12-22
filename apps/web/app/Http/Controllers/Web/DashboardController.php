@@ -68,7 +68,13 @@ class DashboardController extends Controller
 
         $campaigns = $user->campaigns()
             ->orderBy('name')
-            ->get(['id', 'name', 'status']);
+            ->get(['id', 'name', 'status', 'schema'])
+            ->map(fn ($campaign) => [
+                'id' => $campaign->id,
+                'name' => $campaign->name,
+                'status' => $campaign->status,
+                'schema' => $campaign->resolvedSchema(),
+            ]);
 
         if (! $user->waTemplates()->exists()) {
             $user->waTemplates()->createMany(WaTemplate::starterDefaults());

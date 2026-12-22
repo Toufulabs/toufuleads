@@ -144,26 +144,26 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
             }`}
         >
             <div
-                className={`fixed inset-0 bg-zinc-950/20 backdrop-blur-[2px] ${
+                className={`fixed inset-0 bg-zinc-950/20 dark:bg-black/60 backdrop-blur-[2px] ${
                     closing ? 'animate-backdrop-out' : 'animate-backdrop-in'
                 }`}
                 onClick={onClose}
             />
 
             <div
-                className={`relative z-10 max-h-[90vh] w-full max-w-[480px] overflow-y-auto rounded-[28px] border border-black/[0.06] bg-white p-6 sm:p-7 shadow-[0_30px_90px_rgba(0,0,0,0.14)] will-change-transform ${
+                className={`relative z-10 max-h-[90vh] w-full max-w-[480px] overflow-y-auto rounded-[28px] border border-black/[0.06] bg-white p-6 sm:p-7 shadow-[0_30px_90px_rgba(0,0,0,0.14)] dark:border-white/[0.1] dark:bg-[#18191C] dark:shadow-[0_30px_90px_rgba(0,0,0,0.65)] will-change-transform ${
                     closing ? 'animate-modal-out' : 'animate-modal-in'
                 }`}
             >
                 <div className="flex items-center justify-between">
-                    <h2 className="font-serif text-[26px] leading-none text-[#191919]">
+                    <h2 className="font-serif text-[26px] leading-none text-[#191919] dark:text-[#F4F4F2]">
                         {t.exportModal.title}
                     </h2>
                     <button
                         type="button"
                         onClick={onClose}
                         aria-label={t.common.close}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#8D8D8D] hover:bg-[#F5F5F4] hover:text-[#191919] cursor-pointer"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#8D8D8D] hover:bg-[#F5F5F4] hover:text-[#191919] dark:text-[#8E8E93] dark:hover:bg-white/[0.07] dark:hover:text-[#F4F4F2] cursor-pointer"
                     >
                         <X className="h-4 w-4" />
                     </button>
@@ -173,36 +173,36 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
                     {/* Database Selection */}
                     <div>
                         <div className="mb-2 flex items-center justify-between">
-                            <span className="text-xs font-medium text-[#5B5B5B]">
+                            <span className="text-xs font-medium text-[#5B5B5B] dark:text-[#A1A1AA]">
                                 {t.exportModal.databaseLabel}
                             </span>
                             {selectedCampaignIds.length > 0 && (
                                 <button
                                     type="button"
                                     onClick={() => setSelectedCampaignIds([])}
-                                    className="text-[11px] text-[#8D8D8D] hover:text-[#191919] cursor-pointer"
+                                    className="text-[11px] text-[#8D8D8D] hover:text-[#191919] dark:text-[#71717A] dark:hover:text-[#F4F4F2] cursor-pointer"
                                 >
                                     {t.exportModal.allDatabases}
                                 </button>
                             )}
                         </div>
 
-                        <div className="wabi-scroll max-h-44 space-y-1 overflow-y-auto rounded-2xl border border-black/[0.06] bg-[#FAFAFA] p-1.5">
+                        <div className="wabi-scroll max-h-44 space-y-1 overflow-y-auto rounded-2xl border border-black/[0.06] bg-[#FAFAFA] p-1.5 dark:border-white/[0.08] dark:bg-[#111214]">
                             <button
                                 type="button"
                                 onClick={() => setSelectedCampaignIds([])}
                                 className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
                                     selectedCampaignIds.length === 0
-                                        ? 'bg-white font-medium text-[#191919] shadow-2xs'
-                                        : 'text-[#5B5B5B] hover:bg-white/70 hover:text-[#191919]'
+                                        ? 'bg-white font-medium text-[#191919] shadow-2xs dark:bg-[#1E1F23] dark:text-[#F4F4F2]'
+                                        : 'text-[#5B5B5B] hover:bg-white/70 hover:text-[#191919] dark:text-[#A1A1AA] dark:hover:bg-white/[0.06] dark:hover:text-[#F4F4F2]'
                                 }`}
                             >
                                 <span className="flex items-center gap-2.5">
                                     <span
                                         className={`flex h-4 w-4 items-center justify-center rounded-full border ${
                                             selectedCampaignIds.length === 0
-                                                ? 'border-[#191919] bg-[#191919] text-white'
-                                                : 'border-zinc-300 bg-white'
+                                                ? 'border-[#191919] bg-[#191919] text-white dark:border-[#F4F4F2] dark:bg-[#F4F4F2] dark:text-[#111214]'
+                                                : 'border-zinc-300 bg-white dark:border-white/20 dark:bg-transparent'
                                         }`}
                                     >
                                         {selectedCampaignIds.length === 0 && (
@@ -211,7 +211,7 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
                                     </span>
                                     <span>{t.exportModal.allDatabases}</span>
                                 </span>
-                                <span className="font-mono text-[11px] text-[#9A9A9A]">
+                                <span className="font-mono text-[11px] text-[#9A9A9A] dark:text-[#71717A]">
                                     {totalCount}
                                 </span>
                             </button>
@@ -225,23 +225,23 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
                                         onClick={() => toggleCampaign(campaign.id)}
                                         className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
                                             checked
-                                                ? 'bg-white font-medium text-[#191919] shadow-2xs'
-                                                : 'text-[#5B5B5B] hover:bg-white/70 hover:text-[#191919]'
+                                                ? 'bg-white font-medium text-[#191919] shadow-2xs dark:bg-[#1E1F23] dark:text-[#F4F4F2]'
+                                                : 'text-[#5B5B5B] hover:bg-white/70 hover:text-[#191919] dark:text-[#A1A1AA] dark:hover:bg-white/[0.06] dark:hover:text-[#F4F4F2]'
                                         }`}
                                     >
                                         <span className="flex min-w-0 items-center gap-2.5">
                                             <span
                                                 className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
                                                     checked
-                                                        ? 'border-[#191919] bg-[#191919] text-white'
-                                                        : 'border-zinc-300 bg-white'
+                                                        ? 'border-[#191919] bg-[#191919] text-white dark:border-[#F4F4F2] dark:bg-[#F4F4F2] dark:text-[#111214]'
+                                                        : 'border-zinc-300 bg-white dark:border-white/20 dark:bg-transparent'
                                                 }`}
                                             >
                                                 {checked && <Check className="h-2.5 w-2.5" />}
                                             </span>
                                             <span className="truncate">{campaign.name}</span>
                                         </span>
-                                        <span className="shrink-0 font-mono text-[11px] text-[#9A9A9A]">
+                                        <span className="shrink-0 font-mono text-[11px] text-[#9A9A9A] dark:text-[#71717A]">
                                             {campaign.leads_count ?? 0}
                                         </span>
                                     </button>
@@ -252,7 +252,7 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
 
                     {/* Format Picker */}
                     <div>
-                        <div className="mb-2 text-xs font-medium text-[#5B5B5B]">
+                        <div className="mb-2 text-xs font-medium text-[#5B5B5B] dark:text-[#A1A1AA]">
                             {t.exportModal.formatLabel}
                         </div>
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -266,13 +266,15 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
                                         onClick={() => setFormat(opt.value)}
                                         className={`flex flex-col items-start rounded-2xl border px-3 py-2.5 text-left transition-all cursor-pointer ${
                                             active
-                                                ? 'border-[#191919] bg-[#191919] text-white shadow-[0_8px_20px_rgba(0,0,0,0.12)]'
-                                                : 'border-black/[0.08] bg-white text-[#191919] hover:border-black/20 hover:bg-[#FAFAFA]'
+                                                ? 'border-[#191919] bg-[#191919] text-white shadow-[0_8px_20px_rgba(0,0,0,0.12)] dark:border-[#F4F4F2] dark:bg-[#F4F4F2] dark:text-[#111214]'
+                                                : 'border-black/[0.08] bg-white text-[#191919] hover:border-black/20 hover:bg-[#FAFAFA] dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:hover:border-white/20 dark:hover:bg-[#1E1F23]'
                                         }`}
                                     >
                                         <Icon
                                             className={`h-3.5 w-3.5 ${
-                                                active ? 'text-white' : 'text-[#6B6B66]'
+                                                active
+                                                    ? 'text-white dark:text-[#111214]'
+                                                    : 'text-[#6B6B66] dark:text-[#A1A1AA]'
                                             }`}
                                         />
                                         <span className="mt-2 text-xs font-medium leading-none">
@@ -280,7 +282,9 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
                                         </span>
                                         <span
                                             className={`mt-1 text-[10px] leading-none ${
-                                                active ? 'text-white/70' : 'text-[#9A9A9A]'
+                                                active
+                                                    ? 'text-white/70 dark:text-[#111214]/70'
+                                                    : 'text-[#9A9A9A] dark:text-[#71717A]'
                                             }`}
                                         >
                                             {opt.badge}
@@ -292,8 +296,8 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
                     </div>
 
                     {/* Quick Filters */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.05] pt-4">
-                        <div className="inline-flex items-center gap-0.5 rounded-full bg-[#F4F5F4] p-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.05] dark:border-white/[0.08] pt-4">
+                        <div className="inline-flex items-center gap-0.5 rounded-full bg-[#F4F5F4] dark:bg-[#111214] p-1">
                             {STAGE_OPTIONS.map((opt) => (
                                 <button
                                     key={opt}
@@ -301,8 +305,8 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
                                     onClick={() => setStage(opt)}
                                     className={`rounded-full px-2.5 py-1 text-[11px] transition-colors cursor-pointer ${
                                         stage === opt
-                                            ? 'bg-white font-medium text-[#191919] shadow-2xs'
-                                            : 'text-[#8D8D8D] hover:text-[#191919]'
+                                            ? 'bg-white font-medium text-[#191919] shadow-2xs dark:bg-[#1E1F23] dark:text-[#F4F4F2]'
+                                            : 'text-[#8D8D8D] hover:text-[#191919] dark:text-[#8E8E93] dark:hover:text-[#F4F4F2]'
                                     }`}
                                 >
                                     {stageLabels[opt]}
@@ -315,8 +319,8 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
                             onClick={() => setWaOnly((prev) => !prev)}
                             className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] transition-colors cursor-pointer ${
                                 waOnly
-                                    ? 'border-emerald-200 bg-emerald-50 font-medium text-emerald-800'
-                                    : 'border-black/[0.08] bg-white text-[#5B5B5B] hover:text-[#191919]'
+                                    ? 'border-emerald-200 bg-emerald-50 font-medium text-emerald-800 dark:border-emerald-500/35 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                    : 'border-black/[0.08] bg-white text-[#5B5B5B] hover:text-[#191919] dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F2]'
                             }`}
                         >
                             <span>{t.dashboard.filterWaReady}</span>
@@ -325,8 +329,8 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
                 </div>
 
                 {/* Footer */}
-                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-black/[0.05] pt-4">
-                    <span className="font-mono text-xs text-[#7D7D7D]">
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-black/[0.05] dark:border-white/[0.08] pt-4">
+                    <span className="font-mono text-xs text-[#7D7D7D] dark:text-[#A1A1AA]">
                         {loadingCount
                             ? t.exportModal.counting
                             : `${(previewCount ?? 0).toLocaleString()} ${t.exportModal.leadsUnit}`}
@@ -336,7 +340,7 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
                         <button
                             type="button"
                             onClick={onClose}
-                            className="h-10 rounded-full px-4 text-xs text-[#6B6B66] hover:text-[#191919] cursor-pointer"
+                            className="h-10 rounded-full px-4 text-xs text-[#6B6B66] hover:text-[#191919] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F2] cursor-pointer"
                         >
                             {t.common.cancel}
                         </button>
@@ -346,7 +350,7 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
                             onClick={() => {
                                 setTimeout(() => onClose(), 250);
                             }}
-                            className={`inline-flex h-10 items-center gap-1.5 rounded-full bg-[#191919] px-5 text-xs font-medium text-white shadow-[0_8px_20px_rgba(0,0,0,0.14)] transition-colors hover:bg-[#262626] ${
+                            className={`inline-flex h-10 items-center gap-1.5 rounded-full bg-[#191919] px-5 text-xs font-medium text-white shadow-[0_8px_20px_rgba(0,0,0,0.14)] transition-colors hover:bg-[#262626] dark:bg-[#F4F4F2] dark:text-[#111214] dark:hover:bg-white ${
                                 previewCount === 0 ? 'pointer-events-none opacity-40' : ''
                             }`}
                         >

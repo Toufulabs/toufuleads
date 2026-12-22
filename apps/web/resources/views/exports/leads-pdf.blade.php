@@ -354,6 +354,9 @@
                         $waHref = \App\Services\LeadExportService::whatsappUrl($lead->phone_wa);
                         $siteHref = \App\Services\LeadExportService::safeExternalUrl($lead->website);
                         $mapsHref = \App\Services\LeadExportService::safeExternalUrl($lead->google_maps_url);
+                        $sourceHref = \App\Services\LeadExportService::safeExternalUrl(\App\Services\LeadExportService::metaSourceUrl($lead));
+                        $metaEmail = \App\Services\LeadExportService::metaEmail($lead);
+                        $metaHandle = \App\Services\LeadExportService::metaPlatformHandle($lead);
                         $stageClass = match ($lead->status) {
                             'warm' => 'stage-warm',
                             'hot' => 'stage-hot',
@@ -383,6 +386,10 @@
                                 @endif
                             @elseif($lead->phone_raw)
                                 <div class="raw-phone">{{ $lead->phone_raw }}</div>
+                            @elseif($metaEmail)
+                                <a href="mailto:{{ $metaEmail }}" class="ext-link">{{ $metaEmail }}</a>
+                            @elseif($metaHandle)
+                                <div class="raw-phone">{{ $metaHandle }}</div>
                             @else
                                 <span class="muted">—</span>
                             @endif
@@ -409,11 +416,13 @@
                             @endif
                             @if($siteHref)
                                 <a href="{{ $siteHref }}" class="ext-link">Website</a>
+                            @elseif($sourceHref)
+                                <a href="{{ $sourceHref }}" class="ext-link">Source</a>
                             @endif
                             @if($mapsHref)
                                 <a href="{{ $mapsHref }}" class="ext-link">Maps</a>
                             @endif
-                            @if(!$waHref && !$siteHref && !$mapsHref)
+                            @if(!$waHref && !$siteHref && !$sourceHref && !$mapsHref)
                                 <span class="muted">—</span>
                             @endif
                         </td>

@@ -36,7 +36,7 @@ class DashboardAndCampaignsTest extends TestCase
             'email' => 'siti@example.com',
             'password' => 'password123',
             'password_confirmation' => 'password123',
-        ])->assertRedirect('/dashboard');
+        ])->assertRedirect('/discover');
 
         $this->assertAuthenticated();
 
@@ -46,7 +46,7 @@ class DashboardAndCampaignsTest extends TestCase
         $this->post('/login', [
             'email' => 'siti@example.com',
             'password' => 'password123',
-        ])->assertRedirect('/dashboard');
+        ])->assertRedirect('/discover');
 
         $this->assertAuthenticated();
     }
@@ -112,6 +112,70 @@ class DashboardAndCampaignsTest extends TestCase
                 ->has('leads.data', 1)
                 ->where('leads.data.0.name', 'Klinik Senyum')
             );
+    }
+
+    public function test_dashboard_exposes_resolved_campaign_schemas(): void
+    {
+        $user = User::factory()->create();
+
+        Campaign::create([
+            'user_id' => $user->id,
+            'name' => 'KOL Test',
+            'schema' => [
+                ['key' => 'platform', 'label' => 'Platform', 'type' => 'badge'],
+                ['key' => 'handle', 'label' => 'Handle', 'type' => 'text'],
+            ],
+        ]);
+        Campaign::create([
+            'user_id' => $user->id,
+            'name' => 'Legacy Maps',
+        ]);
+
+        $this->actingAs($user)
+            ->get('/dashboard')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Dashboard')
+                ->has('campaigns', 2)
+                ->where('campaigns.0.name', 'KOL Test')
+                ->where('campaigns.0.schema.0.key', 'platform')
+                ->where('campaigns.0.schema.0.type', 'badge')
+                ->where('campaigns.0.schema.1.key', 'handle')
+                ->where('campaigns.1.name', 'Legacy Maps')
+                ->where('campaigns.1.schema.0.key', 'category')
+                ->where('campaigns.1.schema.0.label', 'Category')
+                ->where('campaigns.1.schema.0.type', 'badge')
+                ->where('campaigns.1.schema.1.key', 'rating')
+                ->where('campaigns.1.schema.2.key', 'address')
+            );
+    }
+
+    public function test_campaign_schema_resolver_falls_back_caps_columns_and_sanitizes_types(): void
+    {
+        $legacy = new Campaign(['name' => 'Legacy']);
+        $this->assertSame(Campaign::DEFAULT_SCHEMA, $legacy->resolvedSchema());
+
+        $campaign = new Campaign([
+            'schema' => [
+                ['key' => 'a', 'label' => 'A', 'type' => 'text'],
+                ['key' => 'b', 'label' => 'B', 'type' => 'number'],
+                ['key' => 'c', 'label' => 'C', 'type' => 'badge'],
+                ['key' => 'd', 'label' => 'D', 'type' => 'url'],
+                ['key' => 'e', 'label' => 'E', 'type' => 'text'],
+            ],
+        ]);
+        $resolved = $campaign->resolvedSchema();
+        $this->assertCount(4, $resolved);
+        $this->assertSame('D', $resolved[3]['label']);
+
+        $sanitized = new Campaign([
+            'schema' => [
+                ['key' => 'x', 'label' => 'X', 'type' => 'weird'],
+                ['key' => '', 'label' => 'Empty', 'type' => 'text'],
+            ],
+        ]);
+        $this->assertCount(1, $sanitized->resolvedSchema());
+        $this->assertSame('text', $sanitized->resolvedSchema()[0]['type']);
     }
 
     public function test_user_can_update_own_lead_stage_and_notes_and_cannot_update_others(): void

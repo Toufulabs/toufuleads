@@ -45,6 +45,9 @@ class LeadExportService
         'Next Follow Up',
         'Notes',
         'Scraped At',
+        'Email',
+        'Platform / Handle',
+        'Source URL',
     ];
 
     /**
@@ -178,7 +181,15 @@ class LeadExportService
                         $sheet->getStyle("J{$rowNum}")->getFont()->setUnderline(true);
                     }
 
-                    $sheet->getStyle("A{$rowNum}:R{$rowNum}")->applyFromArray([
+                    // Clickable Source URL on column U
+                    $sourceUrl = self::safeExternalUrl(self::metaSourceUrl($lead));
+                    if ($sourceUrl !== null) {
+                        $sheet->getCell("U{$rowNum}")->setHyperlink(new Hyperlink($sourceUrl, 'Open Source'));
+                        $sheet->getStyle("U{$rowNum}")->getFont()->getColor()->setRGB('27272A');
+                        $sheet->getStyle("U{$rowNum}")->getFont()->setUnderline(true);
+                    }
+
+                    $sheet->getStyle("A{$rowNum}:U{$rowNum}")->applyFromArray([
                         'font' => [
                             'name' => 'Inter',
                             'size' => 10,
@@ -228,6 +239,9 @@ class LeadExportService
                 'P' => 20,
                 'Q' => 30,
                 'R' => 20,
+                'S' => 26,
+                'T' => 24,
+                'U' => 36,
             ];
             foreach ($widths as $col => $width) {
                 $sheet->getColumnDimension($col)->setWidth($width);
@@ -329,6 +343,9 @@ class LeadExportService
                     'website' => $lead->website,
                     'website_type' => $lead->website_type,
                     'google_maps_url' => $lead->google_maps_url,
+                    'email' => self::metaEmail($lead),
+                    'platform_handle' => self::metaPlatformHandle($lead),
+                    'source_url' => self::metaSourceUrl($lead),
                     'rating' => $lead->rating !== null ? (float) $lead->rating : null,
                     'reviews_count' => $lead->reviews_count,
                     'stage' => $lead->status,
@@ -377,7 +394,44 @@ class LeadExportService
             $lead->next_follow_up_at?->toIso8601String(),
             $lead->notes,
             $lead->scraped_at?->toIso8601String(),
+            self::metaEmail($lead),
+            self::metaPlatformHandle($lead),
+            self::metaSourceUrl($lead),
         ];
+    }
+
+    public static function metaEmail(Lead $lead): ?string
+    {
+        $meta = is_array($lead->meta) ? $lead->meta : [];
+        $email = isset($meta['email']) && is_string($meta['email']) ? trim($meta['email']) : '';
+
+        return $email !== '' ? $email : null;
+    }
+
+    public static function metaPlatformHandle(Lead $lead): ?string
+    {
+        $meta = is_array($lead->meta) ? $lead->meta : [];
+        $platform = isset($meta['platform']) && is_string($meta['platform']) ? trim($meta['platform']) : '';
+        $handle = isset($meta['handle']) && is_string($meta['handle']) ? ltrim(trim($meta['handle']), '@') : '';
+
+        $parts = array_filter([
+            $platform !== '' ? $platform : null,
+            $handle !== '' ? '@'.$handle : null,
+        ]);
+
+        return $parts !== [] ? implode(' · ', $parts) : null;
+    }
+
+    public static function metaSourceUrl(Lead $lead): ?string
+    {
+        $meta = is_array($lead->meta) ? $lead->meta : [];
+        $source = isset($meta['contact_url']) && is_string($meta['contact_url']) && trim($meta['contact_url']) !== ''
+            ? trim($meta['contact_url'])
+            : (isset($meta['source_url']) && is_string($meta['source_url']) && trim($meta['source_url']) !== ''
+                ? trim($meta['source_url'])
+                : null);
+
+        return $source ?? ($lead->website ?: $lead->google_maps_url);
     }
 
     /**

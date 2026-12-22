@@ -101,7 +101,7 @@ export default function PipelineBoard({
     return (
         <div className="mt-5">
             {/* Mobile / Tablet Stage Switcher (touch-friendly alternative to side-by-side DnD) */}
-            <div className="mb-3 grid grid-cols-3 gap-1.5 rounded-full border border-black/[0.06] bg-white p-1 shadow-[0_6px_20px_rgba(0,0,0,0.03)] lg:hidden">
+            <div className="mb-3 grid grid-cols-3 gap-1.5 rounded-full border border-black/[0.06] bg-white p-1 shadow-[0_6px_20px_rgba(0,0,0,0.03)] dark:border-white/[0.08] dark:bg-[#161719] lg:hidden">
                 {PIPELINE_STAGES.map((stageKey) => {
                     const cfg = STAGE_CONFIG[stageKey];
                     const count = groupedPipeline[stageKey]?.length ?? 0;
@@ -113,19 +113,21 @@ export default function PipelineBoard({
                             onClick={() => setMobileStage(stageKey)}
                             className={`inline-flex items-center justify-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs transition-all cursor-pointer ${
                                 active
-                                    ? 'bg-[#191919] font-medium text-white shadow-[0_2px_8px_rgba(0,0,0,0.12)]'
-                                    : 'text-[#6B6B66] hover:text-[#191919]'
+                                    ? 'bg-[#191919] font-medium text-white shadow-[0_2px_8px_rgba(0,0,0,0.12)] dark:bg-[#F4F4F2] dark:text-[#111214]'
+                                    : 'text-[#6B6B66] hover:text-[#191919] dark:text-[#8E8E93] dark:hover:text-[#F4F4F2]'
                             }`}
                         >
                             <span
                                 className={`h-1.5 w-1.5 rounded-full ${
-                                    active ? 'bg-white' : cfg.dotClass
+                                    active ? 'bg-white dark:bg-[#111214]' : cfg.dotClass
                                 }`}
                             />
                             <span>{cfg.label}</span>
                             <span
                                 className={`font-mono text-[10.5px] ${
-                                    active ? 'text-white/75' : 'text-[#9A9A9A]'
+                                    active
+                                        ? 'text-white/75 dark:text-[#111214]/70'
+                                        : 'text-[#9A9A9A] dark:text-[#71717A]'
                                 }`}
                             >
                                 {count}
@@ -194,32 +196,32 @@ export default function PipelineBoard({
                                 isMobileVisible ? 'flex' : 'hidden'
                             } lg:flex min-w-0 flex-col rounded-[24px] sm:rounded-[28px] border p-4 transition-all duration-200 min-h-[260px] lg:h-[calc(100vh-192px)] lg:min-h-[460px] ${
                                 isColumnHighlighted
-                                    ? 'border-black/20 bg-[#F8F8F7] shadow-[0_20px_54px_rgba(0,0,0,0.07)] ring-1 ring-black/[0.05]'
-                                    : 'border-black/[0.05] bg-white/90 shadow-[0_18px_50px_rgba(0,0,0,0.04)]'
+                                    ? 'border-black/20 bg-[#F8F8F7] shadow-[0_20px_54px_rgba(0,0,0,0.07)] ring-1 ring-black/[0.05] dark:border-white/25 dark:bg-[#1B1C20] dark:shadow-[0_20px_54px_rgba(0,0,0,0.5)] dark:ring-white/[0.06]'
+                                    : 'border-black/[0.05] bg-white/90 shadow-[0_18px_50px_rgba(0,0,0,0.04)] dark:border-white/[0.08] dark:bg-[#161719]/95 dark:shadow-[0_18px_50px_rgba(0,0,0,0.35)]'
                             }`}
                         >
                             <div className="mb-2.5 flex shrink-0 items-center justify-between px-2">
                                 <div className="flex items-center gap-2">
                                     <span className={`h-2 w-2 rounded-full ${cfg.dotClass}`} />
-                                    <span className="font-serif text-lg text-[#191919]">
+                                    <span className="font-serif text-lg text-[#191919] dark:text-[#F4F4F2]">
                                         {cfg.label}
                                     </span>
                                 </div>
-                                <span className="font-mono text-xs text-[#9A9A9A]">{items.length}</span>
+                                <span className="font-mono text-xs text-[#9A9A9A] dark:text-[#71717A]">{items.length}</span>
                             </div>
 
                             {items.length === 0 ? (
                                 <div
                                     className={`flex flex-1 items-center justify-center rounded-2xl border border-dashed text-xs transition-colors ${
                                         isColumnHighlighted
-                                            ? 'border-black/20 bg-white/70 text-[#5B5B5B]'
-                                            : 'border-transparent text-[#A0A0A0]'
+                                            ? 'border-black/20 bg-white/70 text-[#5B5B5B] dark:border-white/20 dark:bg-white/[0.04] dark:text-[#A1A1AA]'
+                                            : 'border-transparent text-[#A0A0A0] dark:text-[#71717A]'
                                     }`}
                                 >
                                     {t.dashboard.emptyColumn}
                                 </div>
                             ) : (
-                                <div className="wabi-scroll flex-1 divide-y divide-black/[0.045] overflow-x-hidden overflow-y-auto overscroll-contain pb-14">
+                                <div className="wabi-scroll flex-1 divide-y divide-black/[0.045] dark:divide-white/[0.06] overflow-x-hidden overflow-y-auto overscroll-contain pb-14">
                                     {items.map((lead) => {
                                         const isDragging = draggingId === lead.id;
                                         const showBeforeLine =
@@ -313,8 +315,8 @@ export default function PipelineBoard({
                                                 onClick={() => onCardClick(lead.id)}
                                                 className={`group relative rounded-2xl px-2 py-2.5 transition-colors cursor-pointer lg:cursor-grab lg:active:cursor-grabbing ${
                                                     isDragging
-                                                        ? 'opacity-35 scale-[0.985] bg-zinc-100'
-                                                        : 'hover:bg-zinc-50/85'
+                                                        ? 'opacity-35 scale-[0.985] bg-zinc-100 dark:bg-white/[0.08]'
+                                                        : 'hover:bg-zinc-50/85 dark:hover:bg-white/[0.04]'
                                                 }`}
                                             >
                                                 {showBeforeLine && (
@@ -322,18 +324,18 @@ export default function PipelineBoard({
                                                         aria-hidden="true"
                                                         className="pointer-events-none absolute top-0 left-2 right-2 z-20 flex -translate-y-1/2 items-center"
                                                     >
-                                                        <span className="h-1.5 w-1.5 rounded-full bg-[#191919]" />
-                                                        <span className="h-[2px] flex-1 rounded-full bg-[#191919]" />
+                                                        <span className="h-1.5 w-1.5 rounded-full bg-[#191919] dark:bg-[#F4F4F2]" />
+                                                        <span className="h-[2px] flex-1 rounded-full bg-[#191919] dark:bg-[#F4F4F2]" />
                                                     </div>
                                                 )}
 
                                                 <div className="flex min-w-0 items-start justify-between gap-2.5">
-                                                    <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-[#191919]">
+                                                    <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-[#191919] dark:text-[#F4F4F2]">
                                                         {lead.name}
                                                     </span>
                                                     {lead.rating !== null &&
                                                         lead.rating !== undefined && (
-                                                            <span className="inline-flex shrink-0 items-center gap-1 pt-0.5 text-[11px] text-[#7D7D7D]">
+                                                            <span className="inline-flex shrink-0 items-center gap-1 pt-0.5 text-[11px] text-[#7D7D7D] dark:text-[#A1A1AA]">
                                                                 <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
                                                                 {Number(lead.rating).toFixed(1)}
                                                             </span>
@@ -342,11 +344,11 @@ export default function PipelineBoard({
 
                                                 <div className="mt-1 flex min-h-[26px] min-w-0 items-center justify-between gap-2 text-[11px]">
                                                     {lead.phone_wa ? (
-                                                        <span className="min-w-0 truncate font-mono text-emerald-700">
+                                                        <span className="min-w-0 truncate font-mono text-emerald-700 dark:text-emerald-400">
                                                             {lead.phone_wa}
                                                         </span>
                                                     ) : (
-                                                        <span className="min-w-0 truncate text-[#9A9A9A]">
+                                                        <span className="min-w-0 truncate text-[#9A9A9A] dark:text-[#71717A]">
                                                             {lead.category ||
                                                                 lead.campaign?.name ||
                                                                 '—'}
@@ -372,8 +374,8 @@ export default function PipelineBoard({
                                                         aria-hidden="true"
                                                         className="pointer-events-none absolute bottom-0 left-2 right-2 z-20 flex translate-y-1/2 items-center"
                                                     >
-                                                        <span className="h-1.5 w-1.5 rounded-full bg-[#191919]" />
-                                                        <span className="h-[2px] flex-1 rounded-full bg-[#191919]" />
+                                                        <span className="h-1.5 w-1.5 rounded-full bg-[#191919] dark:bg-[#F4F4F2]" />
+                                                        <span className="h-[2px] flex-1 rounded-full bg-[#191919] dark:bg-[#F4F4F2]" />
                                                     </div>
                                                 )}
                                             </div>
@@ -385,8 +387,8 @@ export default function PipelineBoard({
                                             aria-hidden="true"
                                             className="pointer-events-none mx-2 mt-1 flex items-center"
                                         >
-                                            <span className="h-1.5 w-1.5 rounded-full bg-[#191919]" />
-                                            <span className="h-[2px] flex-1 rounded-full bg-[#191919]" />
+                                            <span className="h-1.5 w-1.5 rounded-full bg-[#191919] dark:bg-[#F4F4F2]" />
+                                            <span className="h-[2px] flex-1 rounded-full bg-[#191919] dark:bg-[#F4F4F2]" />
                                         </div>
                                     )}
                                 </div>

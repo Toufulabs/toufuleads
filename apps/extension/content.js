@@ -316,7 +316,26 @@
                     const switchedPanel = previousTitle && heading !== previousTitle;
 
                     if (matchedExpected || switchedPanel || !expectedName) {
-                        await sleep(400);
+                        const detailDeadline = Date.now() + 1200;
+                        await sleep(300);
+
+                        while (Date.now() < detailDeadline && state.running) {
+                            const activePanel = getDetailPanelRoot() || panel;
+                            const hasPhone = activePanel.querySelector(
+                                'button[data-item-id^="phone:tel:"], a[data-item-id^="phone:tel:"], a[href^="tel:"], button[aria-label^="Phone:" i], button[aria-label^="Telepon:" i]',
+                            );
+                            const hasAddress = activePanel.querySelector(
+                                'button[data-item-id="address"], button[aria-label^="Address:" i], button[aria-label^="Alamat:" i]',
+                            );
+                            if (hasPhone) {
+                                return activePanel;
+                            }
+                            if (hasAddress && Date.now() + 500 >= detailDeadline) {
+                                return activePanel;
+                            }
+                            await sleep(150);
+                        }
+
                         return getDetailPanelRoot() || panel;
                     }
                 }
@@ -556,6 +575,17 @@
             : null;
         const rawWebsite = websiteEl?.getAttribute('href') || cardData.website;
         const website = unwrapWebsiteUrl(rawWebsite);
+
+        if (!phoneRaw && panel) {
+            const waLink = panel.querySelector(
+                'a[href*="wa.me/"], a[href*="api.whatsapp.com/send"]',
+            );
+            const waCandidate = waLink?.getAttribute('href') || website || '';
+            const waMatch = waCandidate.match(/(?:wa\.me\/|phone=)(\+?62\d{7,13}|08\d{7,12})/i);
+            if (waMatch?.[1]) {
+                phoneRaw = waMatch[1];
+            }
+        }
 
         const panelMetrics = panel
             ? parseRatingAndReviews(panel)

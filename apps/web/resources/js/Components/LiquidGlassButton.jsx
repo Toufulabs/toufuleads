@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from '@inertiajs/react';
+import { useTheme } from '../i18n/ThemeContext';
 
 const variantClasses = {
     compact: 'mgb--compact',
@@ -9,12 +10,15 @@ const variantClasses = {
 };
 
 function FrostLayer({ spotlight }) {
+    const { isDark } = useTheme();
     return (
         <span
             aria-hidden="true"
             className="lg-frost"
             style={{
-                background: `radial-gradient(circle at ${spotlight.x}% ${spotlight.y}%, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0) 68%)`,
+                background: `radial-gradient(circle at ${spotlight.x}% ${spotlight.y}%, rgba(255, 255, 255, ${
+                    isDark ? '0.16' : '0.58'
+                }) 0%, rgba(255, 255, 255, 0) 68%)`,
             }}
         />
     );

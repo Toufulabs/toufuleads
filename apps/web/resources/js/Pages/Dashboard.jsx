@@ -6,6 +6,7 @@ import {
     ChevronRight,
     Copy,
     Download,
+    ExternalLink,
     Globe,
     MessageCircle,
     Search,
@@ -25,6 +26,193 @@ import WaTemplateManager from '../Components/WaTemplateManager';
 import useAnimatedPresence from '../hooks/useAnimatedPresence';
 import { buildWhatsAppUrl, resolveActiveTemplate } from '../Components/WhatsAppTemplateHelper';
 import { useLocale } from '../i18n/LocaleContext';
+
+const DEFAULT_CAMPAIGN_SCHEMA = [
+    { key: 'category', label: 'Category', type: 'badge' },
+    { key: 'rating', label: 'Rating', type: 'number' },
+    { key: 'address', label: 'Address', type: 'text' },
+];
+
+function getSchemaValue(lead, key) {
+    const meta = lead.meta && typeof lead.meta === 'object' ? lead.meta : {};
+    const metaValue = meta[key];
+
+    if (metaValue !== null && metaValue !== undefined && metaValue !== '') {
+        return metaValue;
+    }
+
+    const legacyMap = {
+        category: lead.category,
+        rating: lead.rating,
+        address: lead.address,
+        website: lead.website,
+        source_url: lead.google_maps_url || lead.website,
+    };
+
+    const legacyValue = legacyMap[key];
+
+    return legacyValue !== null && legacyValue !== undefined && legacyValue !== ''
+        ? legacyValue
+        : null;
+}
+
+function normalizeExternalUrl(value) {
+    if (value === null || value === undefined) return null;
+
+    const text = String(value).trim();
+    if (text === '') return null;
+    if (/^https?:\/\//i.test(text)) return text;
+    if (/^[\w.-]+\.[a-z]{2,}(?:\/.*)?$/i.test(text)) return `https://${text}`;
+
+    return null;
+}
+
+function prettyUrl(value) {
+    return String(value)
+        .replace(/^https?:\/\//i, '')
+        .replace(/^www\./i, '')
+        .replace(/\/$/, '');
+}
+
+function ContactValue({ lead }) {
+    const handle =
+        typeof lead.meta?.handle === 'string'
+            ? lead.meta.handle.trim().replace(/^@/, '')
+            : '';
+    const email =
+        typeof lead.meta?.email === 'string' ? lead.meta.email.trim() : '';
+
+    if (lead.phone_wa) {
+        return (
+            <span className="font-mono text-[11.5px] text-emerald-700 dark:text-emerald-400">
+                {lead.phone_wa}
+            </span>
+        );
+    }
+
+    if (handle !== '') {
+        return (
+            <span className="block truncate text-[11.5px] text-[#5B5B5B] dark:text-[#A1A1AA]">
+                @{handle}
+            </span>
+        );
+    }
+
+    if (email !== '') {
+        return (
+            <a
+                href={`mailto:${email}`}
+                onClick={(e) => e.stopPropagation()}
+                className="block truncate text-[11.5px] text-[#5B5B5B] underline decoration-black/10 underline-offset-2 hover:text-[#191919] dark:text-[#A1A1AA] dark:decoration-white/15 dark:hover:text-[#F4F4F2]"
+            >
+                {email}
+            </a>
+        );
+    }
+
+    if (lead.website) {
+        const href = normalizeExternalUrl(lead.website);
+
+        if (href) {
+            return (
+                <a
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className="block truncate text-[11.5px] text-[#8D8D8D] underline decoration-black/10 underline-offset-2 hover:text-[#191919] dark:text-[#8E8E93] dark:decoration-white/15 dark:hover:text-[#F4F4F2]"
+                >
+                    {prettyUrl(lead.website)}
+                </a>
+            );
+        }
+    }
+
+    return <span className="text-[11.5px] text-[#C0C0C0] dark:text-[#52525B]">—</span>;
+}
+
+function SchemaCell({ lead, column, hiddenOnSplit = false }) {
+    const value = getSchemaValue(lead, column.key);
+    const hasValue = value !== null && value !== undefined && value !== '';
+
+    let content = <span className="text-[11.5px] text-[#C0C0C0] dark:text-[#52525B]">—</span>;
+
+    if (hasValue) {
+        if (column.type === 'badge') {
+            content = (
+                <span className="inline-flex max-w-full truncate rounded-full border border-black/[0.07] bg-[#FAFAFA] px-2 py-0.5 text-[10px] text-[#5B5B5B] dark:border-white/[0.09] dark:bg-[#1E1F23] dark:text-[#A1A1AA]">
+                    {String(value)}
+                </span>
+            );
+        } else if (column.type === 'url') {
+            const href = normalizeExternalUrl(value);
+
+            content = href ? (
+                <a
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className="inline-flex max-w-full items-center gap-1 truncate text-[11px] text-[#8D8D8D] underline decoration-black/10 underline-offset-2 hover:text-[#191919] dark:text-[#8E8E93] dark:decoration-white/15 dark:hover:text-[#F4F4F2]"
+                >
+                    <ExternalLink className="h-3 w-3 shrink-0" />
+                    <span className="truncate">{prettyUrl(href)}</span>
+                </a>
+            ) : (
+                <span className="block truncate text-[11.5px] text-[#5B5B5B] dark:text-[#A1A1AA]">
+                    {String(value)}
+                </span>
+            );
+        } else if (column.type === 'number') {
+            const numeric = Number(value);
+
+            content = (
+                <span className="font-mono text-[11.5px] tabular-nums text-[#5B5B5B] dark:text-[#A1A1AA]">
+                    {Number.isFinite(numeric)
+                        ? column.key === 'rating'
+                            ? numeric.toFixed(1)
+                            : numeric
+                        : String(value)}
+                </span>
+            );
+        } else {
+            content = (
+                <span className="block truncate text-[11.5px] text-[#5B5B5B] dark:text-[#A1A1AA]">
+                    {String(value)}
+                </span>
+            );
+        }
+    }
+
+    return (
+        <div className={`hidden min-w-0 lg:block ${hiddenOnSplit ? 'xl:hidden' : ''}`}>
+            {content}
+        </div>
+    );
+}
+
+function SourceLink({ lead, label }) {
+    const raw = getSchemaValue(lead, 'source_url');
+    const href = normalizeExternalUrl(raw);
+
+    if (!href) {
+        return <span className="text-[11.5px] text-[#C0C0C0] dark:text-[#52525B]">—</span>;
+    }
+
+    return (
+        <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={href}
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex max-w-full items-center gap-1 text-[11px] text-[#8D8D8D] underline decoration-black/10 underline-offset-2 hover:text-[#191919] dark:text-[#8E8E93] dark:decoration-white/15 dark:hover:text-[#F4F4F2]"
+        >
+            <ExternalLink className="h-3 w-3 shrink-0" />
+            <span className="truncate">{label}</span>
+        </a>
+    );
+}
 
 function formatDueBadge(iso, locale = 'id') {
     if (!iso) return null;
@@ -116,6 +304,40 @@ export default function Dashboard({
     const view = filters.view || 'list';
     const isPipelineView = view === 'pipeline';
     const isQueueView = view === 'queue';
+    const isCampaignView = Boolean(filters.campaign_id);
+
+    const activeCampaign = useMemo(
+        () =>
+            campaigns.find(
+                (campaign) => String(campaign.id) === String(filters.campaign_id),
+            ) || null,
+        [campaigns, filters.campaign_id],
+    );
+
+    const campaignSchema = useMemo(() => {
+        if (!isCampaignView) return [];
+
+        const schema = activeCampaign?.schema;
+
+        return Array.isArray(schema) && schema.length > 0
+            ? schema.slice(0, 4)
+            : DEFAULT_CAMPAIGN_SCHEMA;
+    }, [activeCampaign, isCampaignView]);
+
+    const listGridStyle = useMemo(() => {
+        const statusTrack = 'minmax(136px,auto)';
+        const fullTemplate = isCampaignView
+            ? `minmax(0,1.5fr) minmax(0,1fr) ${campaignSchema
+                  .map(() => 'minmax(0,0.8fr)')
+                  .join(' ')} ${statusTrack}`
+            : `minmax(0,1.5fr) minmax(0,1fr) minmax(0,0.95fr) minmax(72px,0.48fr) ${statusTrack}`;
+        const splitTemplate = `minmax(0,1.65fr) minmax(0,1fr) ${statusTrack}`;
+
+        return {
+            '--list-grid': fullTemplate,
+            '--list-grid-split': splitTemplate,
+        };
+    }, [isCampaignView, campaignSchema]);
     const currentWaFilter = filters.wa_filter || (filters.wa_only ? 'ready' : 'all');
     const currentWebsiteFilter =
         filters.website_filter || (filters.no_website ? 'no_real' : 'all');
@@ -448,19 +670,19 @@ export default function Dashboard({
 
             {/* Clean Header Row */}
             <header className="relative z-20 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-                <h1 className="font-serif font-normal text-3xl sm:text-[36px] leading-[1.08] tracking-[-0.02em] text-[#191919]">
+                <h1 className="font-serif font-normal text-3xl sm:text-[36px] leading-[1.08] tracking-[-0.02em] text-[#191919] dark:text-[#F4F4F2]">
                     {workspaceHeading}
                 </h1>
 
                 <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-                    <div className="inline-flex items-center rounded-full border border-black/[0.06] bg-white/80 p-1 backdrop-blur-sm">
+                    <div className="inline-flex items-center rounded-full border border-black/[0.06] bg-white/80 p-1 backdrop-blur-sm dark:border-white/[0.09] dark:bg-[#161719]/90">
                         <button
                             type="button"
                             onClick={() => applyFilters({ view: 'list' })}
                             className={`rounded-full px-3 py-1 text-xs transition-all cursor-pointer ${
                                 !isPipelineView && !isQueueView
-                                    ? 'bg-white font-medium text-[#191919] shadow-[0_2px_8px_rgba(0,0,0,0.06)]'
-                                    : 'text-[#8D8D8D] hover:text-[#191919]'
+                                    ? 'bg-white font-medium text-[#191919] shadow-[0_2px_8px_rgba(0,0,0,0.06)] dark:bg-[#24262B] dark:text-[#F4F4F2]'
+                                    : 'text-[#8D8D8D] hover:text-[#191919] dark:text-[#8E8E93] dark:hover:text-[#F4F4F2]'
                             }`}
                         >
                             {t.dashboard.views.feed}
@@ -470,8 +692,8 @@ export default function Dashboard({
                             onClick={() => applyFilters({ view: 'pipeline' })}
                             className={`rounded-full px-3 py-1 text-xs transition-all cursor-pointer ${
                                 isPipelineView
-                                    ? 'bg-white font-medium text-[#191919] shadow-[0_2px_8px_rgba(0,0,0,0.06)]'
-                                    : 'text-[#8D8D8D] hover:text-[#191919]'
+                                    ? 'bg-white font-medium text-[#191919] shadow-[0_2px_8px_rgba(0,0,0,0.06)] dark:bg-[#24262B] dark:text-[#F4F4F2]'
+                                    : 'text-[#8D8D8D] hover:text-[#191919] dark:text-[#8E8E93] dark:hover:text-[#F4F4F2]'
                             }`}
                         >
                             {t.dashboard.views.pipeline}
@@ -481,8 +703,8 @@ export default function Dashboard({
                             onClick={() => applyFilters({ view: 'queue' })}
                             className={`rounded-full px-3 py-1 text-xs transition-all cursor-pointer ${
                                 isQueueView
-                                    ? 'bg-white font-medium text-[#191919] shadow-[0_2px_8px_rgba(0,0,0,0.06)]'
-                                    : 'text-[#8D8D8D] hover:text-[#191919]'
+                                    ? 'bg-white font-medium text-[#191919] shadow-[0_2px_8px_rgba(0,0,0,0.06)] dark:bg-[#24262B] dark:text-[#F4F4F2]'
+                                    : 'text-[#8D8D8D] hover:text-[#191919] dark:text-[#8E8E93] dark:hover:text-[#F4F4F2]'
                             }`}
                         >
                             {t.dashboard.views.queue}
@@ -508,21 +730,21 @@ export default function Dashboard({
             </header>
 
             {/* Single Search & Filters Bar */}
-            <div className="relative z-10 mt-5 flex flex-wrap items-center gap-2 rounded-[24px] sm:rounded-full border border-black/[0.07] bg-white p-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.035)]">
+            <div className="relative z-10 mt-5 flex flex-wrap items-center gap-2 rounded-[24px] sm:rounded-full border border-black/[0.07] bg-white p-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.035)] dark:border-white/[0.09] dark:bg-[#161719] dark:shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
                 <div className="relative flex-1 basis-full sm:basis-auto sm:min-w-[180px]">
-                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9A9A]" />
+                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9A9A] dark:text-[#71717A]" />
                     <input
                         type="text"
                         value={search}
                         onChange={(e) => handleSearchChange(e.target.value)}
                         placeholder={t.dashboard.searchPlaceholder}
-                        className="w-full rounded-full bg-transparent pl-9 pr-8 py-1.5 text-xs sm:text-[13px] text-[#191919] placeholder:text-[#9A9A9A] focus:outline-none"
+                        className="w-full rounded-full bg-transparent pl-9 pr-8 py-1.5 text-xs sm:text-[13px] text-[#191919] placeholder:text-[#9A9A9A] focus:outline-none dark:text-[#F4F4F2] dark:placeholder:text-[#71717A]"
                     />
                     {search && (
                         <button
                             type="button"
                             onClick={() => handleSearchChange('')}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#9A9A9A] hover:text-[#191919] cursor-pointer"
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#9A9A9A] hover:text-[#191919] dark:text-[#71717A] dark:hover:text-[#F4F4F2] cursor-pointer"
                         >
                             <X className="h-3.5 w-3.5" />
                         </button>
@@ -531,12 +753,12 @@ export default function Dashboard({
 
                 {!isPipelineView && !isQueueView && (
                     <>
-                        <span className="hidden sm:block h-4 w-px bg-black/[0.07]" />
+                        <span className="hidden sm:block h-4 w-px bg-black/[0.07] dark:bg-white/[0.1]" />
                         <div className="relative inline-flex items-center gap-0.5">
                             {stagePill.ready && (
                                 <span
                                     aria-hidden="true"
-                                    className="pointer-events-none absolute top-0 bottom-0 left-0 rounded-full bg-[#F3F4F3] transition-[transform,width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                                    className="pointer-events-none absolute top-0 bottom-0 left-0 rounded-full bg-[#F3F4F3] dark:bg-[#24262B] transition-[transform,width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
                                     style={{
                                         width: `${stagePill.w}px`,
                                         transform: `translate3d(${stagePill.x}px, 0, 0)`,
@@ -555,8 +777,8 @@ export default function Dashboard({
                                         onClick={() => applyFilters({ status: tab.value })}
                                         className={`relative z-10 inline-flex items-center rounded-full px-2.5 sm:px-3 py-1 text-xs transition-colors cursor-pointer ${
                                             active
-                                                ? 'font-medium text-[#191919]'
-                                                : 'text-[#8D8D8D] hover:text-[#191919]'
+                                                ? 'font-medium text-[#191919] dark:text-[#F4F4F2]'
+                                                : 'text-[#8D8D8D] hover:text-[#191919] dark:text-[#8E8E93] dark:hover:text-[#F4F4F2]'
                                         }`}
                                     >
                                         <span>{tab.label}</span>
@@ -573,14 +795,14 @@ export default function Dashboard({
                         onClick={() => setFiltersOpen((prev) => !prev)}
                         className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs transition-all cursor-pointer ${
                             activeFilterCount > 0 || filtersOpen
-                                ? 'bg-[#F3F4F3] font-medium text-[#191919]'
-                                : 'text-[#6B6B66] hover:bg-[#F7F7F6] hover:text-[#191919]'
+                                ? 'bg-[#F3F4F3] font-medium text-[#191919] dark:bg-[#24262B] dark:text-[#F4F4F2]'
+                                : 'text-[#6B6B66] hover:bg-[#F7F7F6] hover:text-[#191919] dark:text-[#A1A1AA] dark:hover:bg-white/[0.06] dark:hover:text-[#F4F4F2]'
                         }`}
                     >
                         <SlidersHorizontal className="h-3 w-3 opacity-75" />
                         <span>{t.dashboard.filtersBtn}</span>
                         {activeFilterCount > 0 && (
-                            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#191919] px-1 font-mono text-[10px] text-white">
+                            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#191919] px-1 font-mono text-[10px] text-white dark:bg-[#F4F4F2] dark:text-[#111214]">
                                 {activeFilterCount}
                             </span>
                         )}
@@ -588,14 +810,14 @@ export default function Dashboard({
 
                     {filtersMounted && (
                         <div
-                            className={`absolute right-0 z-50 mt-2.5 w-[min(18rem,calc(100vw-2rem))] origin-top-right rounded-[24px] border border-black/[0.08] bg-white p-4 shadow-[0_24px_60px_rgba(0,0,0,0.14)] space-y-4 will-change-transform ${
+                            className={`absolute right-0 z-50 mt-2.5 w-[min(18rem,calc(100vw-2rem))] origin-top-right rounded-[24px] border border-black/[0.08] bg-white p-4 shadow-[0_24px_60px_rgba(0,0,0,0.14)] dark:border-white/[0.1] dark:bg-[#18191C] dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)] space-y-4 will-change-transform ${
                                 filtersClosing
                                     ? 'animate-popover-out pointer-events-none'
                                     : 'animate-popover-in pointer-events-auto'
                             }`}
                         >
                             <div>
-                                <div className="mb-1.5 text-[11px] text-[#8D8D8D]">
+                                <div className="mb-1.5 text-[11px] text-[#8D8D8D] dark:text-[#8E8E93]">
                                     {t.dashboard.filterWaLabel}
                                 </div>
                                 <div className="flex flex-wrap gap-1.5">
@@ -606,8 +828,8 @@ export default function Dashboard({
                                             onClick={() => applyFilters({ wa_filter: opt.value })}
                                             className={`rounded-full px-2.5 py-1 text-[11px] transition-colors cursor-pointer ${
                                                 currentWaFilter === opt.value
-                                                    ? 'bg-[#191919] text-white font-medium'
-                                                    : 'bg-[#F4F5F4] text-[#5B5B5B] hover:text-[#191919]'
+                                                    ? 'bg-[#191919] text-white font-medium dark:bg-[#F4F4F2] dark:text-[#111214]'
+                                                    : 'bg-[#F4F5F4] text-[#5B5B5B] hover:text-[#191919] dark:bg-[#111214] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F2]'
                                             }`}
                                         >
                                             {opt.label}
@@ -617,7 +839,7 @@ export default function Dashboard({
                             </div>
 
                             <div>
-                                <div className="mb-1.5 text-[11px] text-[#8D8D8D]">
+                                <div className="mb-1.5 text-[11px] text-[#8D8D8D] dark:text-[#8E8E93]">
                                     {t.dashboard.filterWebLabel}
                                 </div>
                                 <div className="flex flex-wrap gap-1.5">
@@ -630,8 +852,8 @@ export default function Dashboard({
                                             }
                                             className={`rounded-full px-2.5 py-1 text-[11px] transition-colors cursor-pointer ${
                                                 currentWebsiteFilter === opt.value
-                                                    ? 'bg-[#191919] text-white font-medium'
-                                                    : 'bg-[#F4F5F4] text-[#5B5B5B] hover:text-[#191919]'
+                                                    ? 'bg-[#191919] text-white font-medium dark:bg-[#F4F4F2] dark:text-[#111214]'
+                                                    : 'bg-[#F4F5F4] text-[#5B5B5B] hover:text-[#191919] dark:bg-[#111214] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F2]'
                                             }`}
                                         >
                                             {opt.label}
@@ -641,7 +863,7 @@ export default function Dashboard({
                             </div>
 
                             <div>
-                                <div className="mb-1.5 text-[11px] text-[#8D8D8D]">
+                                <div className="mb-1.5 text-[11px] text-[#8D8D8D] dark:text-[#8E8E93]">
                                     {t.dashboard.sortLabel}
                                 </div>
                                 <div className="grid grid-cols-2 gap-1.5">
@@ -652,8 +874,8 @@ export default function Dashboard({
                                             onClick={() => applyFilters({ sort: opt.value })}
                                             className={`rounded-xl px-2.5 py-1.5 text-left text-[11px] transition-colors cursor-pointer ${
                                                 currentSort === opt.value
-                                                    ? 'bg-[#191919] text-white font-medium'
-                                                    : 'bg-[#F4F5F4] text-[#5B5B5B] hover:text-[#191919]'
+                                                    ? 'bg-[#191919] text-white font-medium dark:bg-[#F4F4F2] dark:text-[#111214]'
+                                                    : 'bg-[#F4F5F4] text-[#5B5B5B] hover:text-[#191919] dark:bg-[#111214] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F2]'
                                             }`}
                                         >
                                             {opt.label}
@@ -663,7 +885,7 @@ export default function Dashboard({
                             </div>
 
                             {activeFilterCount > 0 && (
-                                <div className="border-t border-black/[0.06] pt-2.5 flex justify-end">
+                                <div className="border-t border-black/[0.06] dark:border-white/[0.08] pt-2.5 flex justify-end">
                                     <button
                                         type="button"
                                         onClick={() => {
@@ -675,7 +897,7 @@ export default function Dashboard({
                                                 sort: 'newest',
                                             });
                                         }}
-                                        className="text-[11px] text-[#7D7D7D] hover:text-[#191919] cursor-pointer"
+                                        className="text-[11px] text-[#7D7D7D] hover:text-[#191919] dark:text-[#8E8E93] dark:hover:text-[#F4F4F2] cursor-pointer"
                                     >
                                         {t.common.reset}
                                     </button>
@@ -712,13 +934,13 @@ export default function Dashboard({
                     }`}
                 >
                     {/* Flat Hairline Rows Sheet */}
-                    <div className="min-w-0 rounded-[24px] sm:rounded-[28px] border border-black/[0.06] bg-white px-3 py-2 sm:px-6 shadow-[0_12px_40px_rgba(0,0,0,0.035)]">
+                    <div className="min-w-0 rounded-[24px] sm:rounded-[28px] border border-black/[0.06] bg-white px-3 py-2 sm:px-6 shadow-[0_12px_40px_rgba(0,0,0,0.035)] dark:border-white/[0.08] dark:bg-[#161719] dark:shadow-[0_12px_40px_rgba(0,0,0,0.35)]">
                         {selectedIds.length > 0 && (
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/[0.05] py-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/[0.05] dark:border-white/[0.07] py-3">
                                 <button
                                     type="button"
                                     onClick={handleToggleAllVisible}
-                                    className="text-xs text-[#6B6B66] hover:text-[#191919] cursor-pointer"
+                                    className="text-xs text-[#6B6B66] hover:text-[#191919] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F2] cursor-pointer"
                                 >
                                     {allVisibleSelected
                                         ? t.dashboard.deselectPage
@@ -731,7 +953,7 @@ export default function Dashboard({
                                         className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
                                             confirmBulkDelete
                                                 ? 'bg-rose-600 text-white'
-                                                : 'bg-rose-50 text-rose-700 hover:bg-rose-100'
+                                                : 'bg-rose-50 text-rose-700 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-950/75'
                                         }`}
                                     >
                                         <Trash2 className="h-3 w-3" />
@@ -747,7 +969,7 @@ export default function Dashboard({
                                             setSelectedIds([]);
                                             setConfirmBulkDelete(false);
                                         }}
-                                        className="text-xs text-[#8D8D8D] hover:text-[#191919] cursor-pointer"
+                                        className="text-xs text-[#8D8D8D] hover:text-[#191919] dark:text-[#8E8E93] dark:hover:text-[#F4F4F2] cursor-pointer"
                                     >
                                         {t.common.clear}
                                     </button>
@@ -756,163 +978,284 @@ export default function Dashboard({
                         )}
 
                         {leads.data.length === 0 ? (
-                            <div className="py-20 text-center text-xs text-[#8D8D8D]">
+                            <div className="py-20 text-center text-xs text-[#8D8D8D] dark:text-[#71717A]">
                                 {t.dashboard.emptyContacts}
                             </div>
                         ) : (
-                            <div className="divide-y divide-black/[0.045]">
-                                {leads.data.map((lead) => {
-                                    const isInspected = desktopInspectorLead?.id === lead.id;
-                                    const isChecked = selectedIds.includes(lead.id);
-                                    const dueBadge = formatDueBadge(
-                                        lead.next_follow_up_at,
-                                        locale,
-                                    );
-                                    return (
-                                        <div
-                                            key={lead.id}
-                                            onClick={() => handleCardClick(lead.id)}
-                                            className={`group -mx-1.5 sm:-mx-3 flex min-w-0 items-center justify-between gap-2 sm:gap-3 rounded-2xl px-2 sm:px-3 py-3 transition-colors cursor-pointer ${
-                                                isInspected
-                                                    ? 'bg-zinc-50'
-                                                    : 'hover:bg-zinc-50/70'
-                                            }`}
-                                        >
-                                            <div className="flex min-w-0 flex-1 items-start gap-2 sm:gap-3">
-                                                <button
-                                                    type="button"
-                                                    aria-label={`Select ${lead.name}`}
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        handleToggleOne(lead.id);
-                                                    }}
-                                                    className={`mt-1 h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-all cursor-pointer ${
-                                                        isChecked
-                                                            ? 'flex border-[#191919] bg-[#191919] text-white opacity-100'
-                                                            : selectedIds.length > 0
-                                                              ? 'flex border-zinc-300 bg-white opacity-100'
-                                                              : 'hidden sm:flex border-zinc-300 bg-white opacity-0 group-hover:opacity-100'
-                                                    }`}
-                                                >
-                                                    {isChecked && <Check className="h-2.5 w-2.5" />}
-                                                </button>
+                            <div>
+                                <div
+                                    style={listGridStyle}
+                                    className={`hidden items-center gap-2 rounded-2xl px-3 py-2 text-[9px] font-medium uppercase tracking-[0.12em] text-[#B0B0B0] dark:text-[#71717A] sm:gap-3 lg:grid ${
+                                        inspectorOpen
+                                            ? 'lg:[grid-template-columns:var(--list-grid)] xl:[grid-template-columns:var(--list-grid-split)]'
+                                            : 'lg:[grid-template-columns:var(--list-grid)]'
+                                    }`}
+                                >
+                                    <span>{t.dashboard.nameColumn}</span>
+                                    <span>
+                                        {isCampaignView
+                                            ? t.dashboard.contactColumn
+                                            : t.dashboard.primaryContact}
+                                    </span>
+                                    {isCampaignView ? (
+                                        campaignSchema.map((column) => (
+                                            <span
+                                                key={column.key}
+                                                className={`truncate ${
+                                                    inspectorOpen ? 'xl:hidden' : ''
+                                                }`}
+                                            >
+                                                {column.label}
+                                            </span>
+                                        ))
+                                    ) : (
+                                        <>
+                                            <span className={inspectorOpen ? 'xl:hidden' : ''}>
+                                                {t.dashboard.databaseColumn}
+                                            </span>
+                                            <span className={inspectorOpen ? 'xl:hidden' : ''}>
+                                                {t.dashboard.sourceColumn}
+                                            </span>
+                                        </>
+                                    )}
+                                    <span className="text-right">
+                                        {t.dashboard.statusColumn}
+                                    </span>
+                                </div>
 
-                                                <div className="min-w-0 flex-1">
-                                                    <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
-                                                        <span className="min-w-0 max-w-full truncate text-[14.5px] font-medium text-[#191919]">
-                                                            {lead.name}
-                                                        </span>
-                                                        {lead.website_type === 'real' &&
-                                                            lead.website && (
-                                                                <a
-                                                                    href={lead.website}
-                                                                    target="_blank"
-                                                                    rel="noopener noreferrer"
-                                                                    onClick={(e) =>
-                                                                        e.stopPropagation()
-                                                                    }
-                                                                    title={lead.website}
-                                                                    className="text-[#9A9A9A] hover:text-[#191919]"
-                                                                >
-                                                                    <Globe className="h-3 w-3" />
-                                                                </a>
-                                                            )}
-                                                        {lead.website_type === 'social' && (
-                                                            <span className="text-[11px] text-[#8D8D8D]">
-                                                                · {t.dashboard.socialTag}
-                                                            </span>
+                                <div className="divide-y divide-black/[0.045] dark:divide-white/[0.06]">
+                                    {leads.data.map((lead) => {
+                                        const isInspected = desktopInspectorLead?.id === lead.id;
+                                        const isChecked = selectedIds.includes(lead.id);
+                                        const dueBadge = formatDueBadge(
+                                            lead.next_follow_up_at,
+                                            locale,
+                                        );
+                                        return (
+                                            <div
+                                                key={lead.id}
+                                                onClick={() => handleCardClick(lead.id)}
+                                                style={listGridStyle}
+                                                className={`group -mx-1.5 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-2xl px-2 py-3 transition-colors cursor-pointer sm:-mx-3 sm:gap-3 sm:px-3 ${
+                                                    inspectorOpen
+                                                        ? 'lg:[grid-template-columns:var(--list-grid)] xl:[grid-template-columns:var(--list-grid-split)]'
+                                                        : 'lg:[grid-template-columns:var(--list-grid)]'
+                                                } ${
+                                                    isInspected
+                                                        ? 'bg-zinc-50 dark:bg-white/[0.06]'
+                                                        : 'hover:bg-zinc-50/70 dark:hover:bg-white/[0.035]'
+                                                }`}
+                                            >
+                                                <div className="flex min-w-0 items-start gap-2 sm:gap-3">
+                                                    <button
+                                                        type="button"
+                                                        aria-label={`Select ${lead.name}`}
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            handleToggleOne(lead.id);
+                                                        }}
+                                                        className={`mt-1 h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-all cursor-pointer ${
+                                                            isChecked
+                                                                ? 'flex border-[#191919] bg-[#191919] text-white opacity-100 dark:border-[#F4F4F2] dark:bg-[#F4F4F2] dark:text-[#111214]'
+                                                                : selectedIds.length > 0
+                                                                  ? 'flex border-zinc-300 bg-white opacity-100 dark:border-white/25 dark:bg-transparent'
+                                                                  : 'hidden sm:flex border-zinc-300 bg-white opacity-0 group-hover:opacity-100 dark:border-white/25 dark:bg-transparent'
+                                                        }`}
+                                                    >
+                                                        {isChecked && (
+                                                            <Check className="h-2.5 w-2.5" />
                                                         )}
-                                                        {dueBadge && (
-                                                            <span
-                                                                className={`text-[11px] ${
-                                                                    dueBadge.isOverdue
-                                                                        ? 'text-amber-700 font-medium'
-                                                                        : 'text-[#8D8D8D]'
-                                                                }`}
-                                                            >
-                                                                · {dueBadge.label}
-                                                            </span>
-                                                        )}
-                                                    </div>
+                                                    </button>
 
-                                                    <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-[#8D8D8D]">
-                                                        {lead.phone_wa && (
-                                                            <span className="font-mono text-emerald-700">
-                                                                {lead.phone_wa}
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+                                                            <span className="min-w-0 max-w-full truncate text-[14.5px] font-medium text-[#191919] dark:text-[#F4F4F2]">
+                                                                {lead.name}
                                                             </span>
-                                                        )}
-                                                        {lead.rating !== null &&
-                                                            lead.rating !== undefined && (
-                                                                <span className="inline-flex items-center gap-1 text-[#5B5B5B]">
-                                                                    <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
-                                                                    {Number(lead.rating).toFixed(1)}
-                                                                    <span className="text-[#A0A0A0]">
-                                                                        ({lead.reviews_count ?? 0})
-                                                                    </span>
+                                                            {lead.website_type === 'real' &&
+                                                                lead.website && (
+                                                                    <a
+                                                                        href={lead.website}
+                                                                        target="_blank"
+                                                                        rel="noopener noreferrer"
+                                                                        onClick={(e) =>
+                                                                            e.stopPropagation()
+                                                                        }
+                                                                        title={lead.website}
+                                                                        className="text-[#9A9A9A] hover:text-[#191919] dark:text-[#71717A] dark:hover:text-[#F4F4F2]"
+                                                                    >
+                                                                        <Globe className="h-3 w-3" />
+                                                                    </a>
+                                                                )}
+                                                            {lead.website_type === 'social' && (
+                                                                <span className="text-[11px] text-[#8D8D8D] dark:text-[#8E8E93]">
+                                                                    · {t.dashboard.socialTag}
                                                                 </span>
                                                             )}
-                                                        {lead.category && (
-                                                            <span className="min-w-0 max-w-full truncate">
-                                                                {lead.category}
+                                                            {dueBadge && (
+                                                                <span
+                                                                    className={`text-[11px] ${
+                                                                        dueBadge.isOverdue
+                                                                            ? 'text-amber-700 dark:text-amber-400 font-medium'
+                                                                            : 'text-[#8D8D8D] dark:text-[#8E8E93]'
+                                                                    }`}
+                                                                >
+                                                                    · {dueBadge.label}
+                                                                </span>
+                                                            )}
+                                                        </div>
+
+                                                        <div
+                                                            className={`mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-[#8D8D8D] dark:text-[#8E8E93] ${
+                                                                inspectorOpen
+                                                                    ? 'lg:hidden xl:flex'
+                                                                    : 'lg:hidden'
+                                                            }`}
+                                                        >
+                                                            <span className="xl:hidden">
+                                                                <ContactValue lead={lead} />
                                                             </span>
-                                                        )}
-                                                        {lead.address && (
-                                                            <span className="min-w-0 max-w-full sm:max-w-[240px] truncate">
-                                                                {lead.address}
-                                                            </span>
-                                                        )}
+                                                            {!isCampaignView &&
+                                                                lead.rating !== null &&
+                                                                lead.rating !== undefined && (
+                                                                    <span className="inline-flex items-center gap-1 text-[#5B5B5B] dark:text-[#A1A1AA]">
+                                                                        <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
+                                                                        {Number(
+                                                                            lead.rating,
+                                                                        ).toFixed(1)}
+                                                                    </span>
+                                                                )}
+                                                            {isCampaignView
+                                                                ? campaignSchema
+                                                                      .slice(0, 2)
+                                                                      .map((column) => {
+                                                                          const value =
+                                                                              getSchemaValue(
+                                                                                  lead,
+                                                                                  column.key,
+                                                                              );
+
+                                                                          if (
+                                                                              value === null ||
+                                                                              value ===
+                                                                                  undefined ||
+                                                                              value === ''
+                                                                          ) {
+                                                                              return null;
+                                                                          }
+
+                                                                          return (
+                                                                              <span
+                                                                                  key={column.key}
+                                                                                  className="min-w-0 max-w-full truncate"
+                                                                              >
+                                                                                  {String(value)}
+                                                                              </span>
+                                                                          );
+                                                                      })
+                                                                : lead.campaign?.name && (
+                                                                      <span className="min-w-0 max-w-full truncate">
+                                                                          {lead.campaign.name}
+                                                                      </span>
+                                                                  )}
+                                                        </div>
                                                     </div>
                                                 </div>
-                                            </div>
 
-                                            <div
-                                                className="flex shrink-0 items-center gap-1.5"
-                                                onClick={(e) => e.stopPropagation()}
-                                            >
-                                                {lead.phone_wa && (
-                                                    <div className="hidden sm:inline-flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-                                                        <button
-                                                            type="button"
-                                                            onClick={(e) => handleCopyWa(e, lead)}
-                                                            title={t.common.copy}
-                                                            className="rounded-full p-1.5 text-[#8D8D8D] hover:bg-white hover:text-[#191919] cursor-pointer"
+                                                <div className="hidden min-w-0 lg:block">
+                                                    <ContactValue lead={lead} />
+                                                </div>
+
+                                                {isCampaignView ? (
+                                                    campaignSchema.map((column) => (
+                                                        <SchemaCell
+                                                            key={column.key}
+                                                            lead={lead}
+                                                            column={column}
+                                                            hiddenOnSplit={inspectorOpen}
+                                                        />
+                                                    ))
+                                                ) : (
+                                                    <>
+                                                        <div
+                                                            className={`hidden min-w-0 lg:block ${
+                                                                inspectorOpen ? 'xl:hidden' : ''
+                                                            }`}
                                                         >
-                                                            {copiedId === lead.id ? (
-                                                                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                                            {lead.campaign?.name ? (
+                                                                <span className="inline-flex max-w-full truncate rounded-full border border-black/[0.07] bg-[#FAFAFA] px-2 py-0.5 text-[10px] text-[#5B5B5B] dark:border-white/[0.09] dark:bg-[#1E1F23] dark:text-[#A1A1AA]">
+                                                                    {lead.campaign.name}
+                                                                </span>
                                                             ) : (
-                                                                <Copy className="h-3.5 w-3.5" />
+                                                                <span className="text-[11.5px] text-[#C0C0C0] dark:text-[#52525B]">
+                                                                    —
+                                                                </span>
                                                             )}
-                                                        </button>
-                                                        <a
-                                                            href={buildWhatsAppUrl(
-                                                                lead,
-                                                                activeTemplate.body,
-                                                            )}
-                                                            target="_blank"
-                                                            rel="noopener noreferrer"
-                                                            title="WhatsApp"
-                                                            className="rounded-full p-1.5 text-emerald-600 hover:bg-white"
+                                                        </div>
+                                                        <div
+                                                            className={`hidden min-w-0 lg:block ${
+                                                                inspectorOpen ? 'xl:hidden' : ''
+                                                            }`}
                                                         >
-                                                            <MessageCircle className="h-3.5 w-3.5" />
-                                                        </a>
-                                                    </div>
+                                                            <SourceLink
+                                                                lead={lead}
+                                                                label={t.dashboard.sourceColumn}
+                                                            />
+                                                        </div>
+                                                    </>
                                                 )}
 
-                                                <StagePill
-                                                    value={lead.status}
-                                                    onChange={(status) =>
-                                                        handleStageChange(lead.id, status)
-                                                    }
-                                                />
+                                                <div
+                                                    className="flex shrink-0 items-center justify-end gap-2"
+                                                    onClick={(e) => e.stopPropagation()}
+                                                >
+                                                    {lead.phone_wa && (
+                                                        <div className="hidden sm:inline-flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) =>
+                                                                    handleCopyWa(e, lead)
+                                                                }
+                                                                title={t.common.copy}
+                                                                className="rounded-full p-1.5 text-[#8D8D8D] hover:bg-white hover:text-[#191919] dark:hover:bg-white/[0.08] dark:hover:text-[#F4F4F2] cursor-pointer"
+                                                            >
+                                                                {copiedId === lead.id ? (
+                                                                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                                                                ) : (
+                                                                    <Copy className="h-3.5 w-3.5" />
+                                                                )}
+                                                            </button>
+                                                            <a
+                                                                href={buildWhatsAppUrl(
+                                                                    lead,
+                                                                    activeTemplate.body,
+                                                                )}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                title="WhatsApp"
+                                                                className="rounded-full p-1.5 text-emerald-600 hover:bg-white dark:text-emerald-400 dark:hover:bg-white/[0.08]"
+                                                            >
+                                                                <MessageCircle className="h-3.5 w-3.5" />
+                                                            </a>
+                                                        </div>
+                                                    )}
+
+                                                    <StagePill
+                                                        value={lead.status}
+                                                        onChange={(status) =>
+                                                            handleStageChange(lead.id, status)
+                                                        }
+                                                    />
+                                                </div>
                                             </div>
-                                        </div>
-                                    );
-                                })}
+                                        );
+                                    })}
+                                </div>
                             </div>
                         )}
 
                         {leads.last_page > 1 && (
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.05] py-3.5 text-xs text-[#8D8D8D]">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.05] dark:border-white/[0.07] py-3.5 text-xs text-[#8D8D8D] dark:text-[#8E8E93]">
                                 <span className="font-mono text-[11px]">
                                     {leads.from ?? 0}–{leads.to ?? 0} /{' '}
                                     {leads.total.toLocaleString()}
@@ -929,7 +1272,7 @@ export default function Dashboard({
                                                 { preserveState: true },
                                             )
                                         }
-                                        className="inline-flex items-center gap-1 rounded-full border border-black/[0.07] bg-white px-3 py-1 text-xs text-[#191919] disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+                                        className="inline-flex items-center gap-1 rounded-full border border-black/[0.07] bg-white px-3 py-1 text-xs text-[#191919] dark:border-white/[0.1] dark:bg-[#1E1F23] dark:text-[#F4F4F2] disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
                                     >
                                         <ChevronLeft className="h-3.5 w-3.5" />
                                         <span>{t.common.prev}</span>
@@ -945,7 +1288,7 @@ export default function Dashboard({
                                                 { preserveState: true },
                                             )
                                         }
-                                        className="inline-flex items-center gap-1 rounded-full border border-black/[0.07] bg-white px-3 py-1 text-xs text-[#191919] disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+                                        className="inline-flex items-center gap-1 rounded-full border border-black/[0.07] bg-white px-3 py-1 text-xs text-[#191919] dark:border-white/[0.1] dark:bg-[#1E1F23] dark:text-[#F4F4F2] disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
                                     >
                                         <span>{t.common.next}</span>
                                         <ChevronRight className="h-3.5 w-3.5" />
@@ -966,7 +1309,7 @@ export default function Dashboard({
                     >
                         {renderedInspectorLead && (
                             <div
-                                className={`flex w-[360px] max-h-[calc(100vh-48px)] flex-col overflow-hidden rounded-[28px] border border-black/[0.06] bg-white px-2 py-4 shadow-[0_12px_40px_rgba(0,0,0,0.035)] transition-[opacity,transform,filter] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+                                className={`flex w-[360px] max-h-[calc(100vh-48px)] flex-col overflow-hidden rounded-[28px] border border-black/[0.06] bg-white px-2 py-4 shadow-[0_12px_40px_rgba(0,0,0,0.035)] dark:border-white/[0.08] dark:bg-[#161719] dark:shadow-[0_12px_40px_rgba(0,0,0,0.45)] transition-[opacity,transform,filter] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
                                     inspectorOpen
                                         ? 'opacity-100 translate-x-0 scale-100 blur-0'
                                         : 'opacity-0 translate-x-6 scale-[0.985] blur-[2px]'

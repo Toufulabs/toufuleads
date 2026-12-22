@@ -135,7 +135,7 @@ export default function WaTemplateManager({
 
             {popoverMounted && (
                 <div
-                    className={`fixed inset-x-4 top-20 z-50 max-h-[80vh] overflow-y-auto rounded-[26px] border border-black/[0.07] bg-white p-5 text-left shadow-[0_26px_60px_rgba(0,0,0,0.14)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-3 sm:max-h-none sm:w-[380px] sm:overflow-visible origin-top-right will-change-transform ${
+                    className={`fixed inset-x-4 top-20 z-50 max-h-[80vh] overflow-y-auto rounded-[26px] border border-black/[0.07] bg-white p-5 text-left shadow-[0_26px_60px_rgba(0,0,0,0.14)] dark:border-white/[0.1] dark:bg-[#18191C] dark:shadow-[0_26px_60px_rgba(0,0,0,0.65)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-3 sm:max-h-none sm:w-[380px] sm:overflow-visible origin-top-right will-change-transform ${
                         popoverClosing
                             ? 'animate-popover-out pointer-events-none'
                             : 'animate-popover-in pointer-events-auto'
@@ -154,8 +154,8 @@ export default function WaTemplateManager({
                                     }}
                                     className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition-all cursor-pointer ${
                                         selected
-                                            ? 'border-[#191919] bg-[#191919] text-white font-medium'
-                                            : 'border-black/[0.07] bg-[#F8F8F8] text-[#5B5B5B] hover:bg-white hover:text-[#191919]'
+                                            ? 'border-[#191919] bg-[#191919] text-white font-medium dark:border-[#F4F4F2] dark:bg-[#F4F4F2] dark:text-[#111214]'
+                                            : 'border-black/[0.07] bg-[#F8F8F8] text-[#5B5B5B] hover:bg-white hover:text-[#191919] dark:border-white/[0.08] dark:bg-[#111214] dark:text-[#A1A1AA] dark:hover:bg-[#1E1F23] dark:hover:text-[#F4F4F2]'
                                     }`}
                                 >
                                     {tpl.is_default && (
@@ -175,8 +175,8 @@ export default function WaTemplateManager({
                             }}
                             className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition-all cursor-pointer ${
                                 creatingNew
-                                    ? 'border-[#191919] bg-[#191919] text-white font-medium'
-                                    : 'border-dashed border-black/[0.15] text-[#6B6B66] hover:border-black/30 hover:text-[#191919]'
+                                    ? 'border-[#191919] bg-[#191919] text-white font-medium dark:border-[#F4F4F2] dark:bg-[#F4F4F2] dark:text-[#111214]'
+                                    : 'border-dashed border-black/[0.15] text-[#6B6B66] hover:border-black/30 hover:text-[#191919] dark:border-white/[0.16] dark:text-[#A1A1AA] dark:hover:border-white/30 dark:hover:text-[#F4F4F2]'
                             }`}
                         >
                             <Plus className="h-3 w-3" />
@@ -191,15 +191,15 @@ export default function WaTemplateManager({
                             onChange={(e) => setNameDraft(e.target.value)}
                             placeholder={t.templates.namePlaceholder}
                             required
-                            className="w-full rounded-xl border border-black/[0.08] bg-[#F8F8F8] px-3 py-1.5 text-xs font-medium text-[#191919] placeholder:text-[#9A9A9A] focus:border-black/25 focus:bg-white focus:outline-none"
+                            className="w-full rounded-xl border border-black/[0.08] bg-[#F8F8F8] px-3 py-1.5 text-xs font-medium text-[#191919] placeholder:text-[#9A9A9A] focus:border-black/25 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:placeholder:text-[#71717A] dark:focus:border-white/25 dark:focus:bg-[#1E1F23]"
                         />
 
                         <div>
                             <div className="mb-1 flex items-center justify-between">
-                                <span className="text-[11px] text-[#7D7D7D]">
+                                <span className="text-[11px] text-[#7D7D7D] dark:text-[#A1A1AA]">
                                     {t.templates.messageLabel}
                                 </span>
-                                <span className="font-mono text-[10px] text-[#8D8D8D]">
+                                <span className="font-mono text-[10px] text-[#8D8D8D] dark:text-[#71717A]">
                                     {'{name}'} {'{category}'} {'{location}'}
                                 </span>
                             </div>
@@ -209,11 +209,11 @@ export default function WaTemplateManager({
                                 onChange={(e) => setBodyDraft(e.target.value)}
                                 placeholder={t.templates.messagePlaceholder}
                                 required
-                                className="w-full rounded-2xl border border-black/[0.08] bg-[#F8F8F8] p-3 text-xs leading-relaxed text-[#191919] focus:border-black/25 focus:bg-white focus:outline-none"
+                                className="w-full rounded-2xl border border-black/[0.08] bg-[#F8F8F8] p-3 text-xs leading-relaxed text-[#191919] focus:border-black/25 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:focus:border-white/25 dark:focus:bg-[#1E1F23]"
                             />
                         </div>
 
-                        <div className="rounded-xl bg-[#F8F8F8] px-3 py-2 text-[11px] leading-relaxed text-[#6B6B66]">
+                        <div className="rounded-xl bg-[#F8F8F8] px-3 py-2 text-[11px] leading-relaxed text-[#6B6B66] dark:bg-[#111214] dark:text-[#A1A1AA]">
                             {formatWaMessage(previewLead, bodyDraft)}
                         </div>
 
@@ -223,7 +223,7 @@ export default function WaTemplateManager({
                                     <button
                                         type="button"
                                         onClick={handleSetDefault}
-                                        className="text-[11px] text-[#6B6B66] hover:text-[#191919] cursor-pointer"
+                                        className="text-[11px] text-[#6B6B66] hover:text-[#191919] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F2] cursor-pointer"
                                     >
                                         {t.templates.setDefault}
                                     </button>
@@ -236,7 +236,7 @@ export default function WaTemplateManager({
                                         className={`inline-flex items-center gap-1 rounded-full text-[11px] transition-all cursor-pointer ${
                                             confirmDelete
                                                 ? 'bg-rose-600 px-2.5 py-1 font-medium text-white'
-                                                : 'p-1 text-[#9A9A9A] hover:bg-rose-50 hover:text-rose-600'
+                                                : 'p-1 text-[#9A9A9A] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400'
                                         }`}
                                     >
                                         <Trash2 className="h-3.5 w-3.5" />
@@ -250,7 +250,7 @@ export default function WaTemplateManager({
                                     <button
                                         type="button"
                                         onClick={() => setCreatingNew(false)}
-                                        className="text-[11px] text-[#7D7D7D] hover:text-[#191919] cursor-pointer"
+                                        className="text-[11px] text-[#7D7D7D] hover:text-[#191919] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F2] cursor-pointer"
                                     >
                                         {t.common.cancel}
                                     </button>
@@ -258,11 +258,11 @@ export default function WaTemplateManager({
                                 <button
                                     type="submit"
                                     disabled={saving}
-                                    className="inline-flex items-center gap-1.5 rounded-full bg-[#191919] px-4 py-1.5 text-xs font-medium text-white shadow-[0_6px_16px_rgba(0,0,0,0.15)] hover:bg-[#262626] disabled:opacity-50 transition-all cursor-pointer"
+                                    className="inline-flex items-center gap-1.5 rounded-full bg-[#191919] px-4 py-1.5 text-xs font-medium text-white shadow-[0_6px_16px_rgba(0,0,0,0.15)] hover:bg-[#262626] dark:bg-[#F4F4F2] dark:text-[#111214] dark:hover:bg-white disabled:opacity-50 transition-all cursor-pointer"
                                 >
                                     {savedFlash ? (
                                         <>
-                                            <Check className="h-3 w-3 text-emerald-400" />
+                                            <Check className="h-3 w-3 text-emerald-500" />
                                             <span>{t.common.saved}</span>
                                         </>
                                     ) : (

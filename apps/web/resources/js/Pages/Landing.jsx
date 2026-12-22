@@ -10,10 +10,12 @@ import {
     Sparkles,
     Star,
 } from 'lucide-react';
+import BrandLogo from '../Components/BrandLogo';
 import IPhoneFrame from '../Components/IPhoneFrame';
 import LanguageSwitch from '../Components/LanguageSwitch';
 import { LiquidGlassLink } from '../Components/LiquidGlassButton';
 import MorphHeadline from '../Components/MorphHeadline';
+import ThemeSwitch from '../Components/ThemeSwitch';
 import { useLocale } from '../i18n/LocaleContext';
 import {
     CLOSING_ICONS,
@@ -166,44 +168,57 @@ export default function Landing() {
     };
 
     const stageMeta = {
-        cold: { label: 'Cold', dot: 'bg-zinc-400', pill: 'border-zinc-200/90 bg-white text-zinc-600' },
-        warm: { label: 'Warm', dot: 'bg-amber-500', pill: 'border-amber-200/90 bg-amber-50/70 text-amber-900' },
-        hot: { label: 'Hot', dot: 'bg-rose-500', pill: 'border-rose-200/90 bg-rose-50/70 text-rose-900' },
+        cold: {
+            label: 'Cold',
+            dot: 'bg-zinc-400',
+            pill: 'border-zinc-200/90 bg-white text-zinc-600 dark:border-white/[0.1] dark:bg-[#1E1F23] dark:text-zinc-300',
+        },
+        warm: {
+            label: 'Warm',
+            dot: 'bg-amber-500',
+            pill: 'border-amber-200/90 bg-amber-50/70 text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/50 dark:text-amber-200',
+        },
+        hot: {
+            label: 'Hot',
+            dot: 'bg-rose-500',
+            pill: 'border-rose-200/90 bg-rose-50/70 text-rose-900 dark:border-rose-500/30 dark:bg-rose-950/50 dark:text-rose-200',
+        },
     };
 
     const insetPx = Math.round(clipProgress * 28);
     const radiusPx = Math.round(clipProgress * 48);
 
     return (
-        <div className="min-h-screen overflow-x-clip bg-white text-[#191919]">
+        <div className="min-h-screen overflow-x-clip bg-white text-[#191919] dark:bg-[#0F1011] dark:text-[#F4F4F2]">
             <Head title={t.landing.pageTitle} />
 
             {/* Floating Minimal Header */}
-            <header className="fixed inset-x-0 top-0 z-50 pointer-events-none bg-gradient-to-b from-white via-white/85 to-transparent px-4 py-4 sm:px-8 sm:py-6">
+            <header className="fixed inset-x-0 top-0 z-50 pointer-events-none bg-gradient-to-b from-white via-white/85 to-transparent dark:from-[#0F1011] dark:via-[#0F1011]/85 dark:to-transparent px-4 py-4 sm:px-8 sm:py-6">
                 <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">
                     <Link
                         href="/"
                         className="pointer-events-auto group inline-flex shrink-0 items-center transition-transform duration-300 ease-[cubic-bezier(0.25,1,0.5,1)] hover:scale-[1.04] origin-left"
                     >
-                        <img
-                            src="/images/brand/toufuleads-horizontal.png"
-                            alt="ToufuLeads"
-                            className="h-8 sm:h-11 md:h-12 w-auto object-contain transition-opacity duration-300 group-hover:opacity-80"
+                        <BrandLogo
+                            markClassName="h-7 w-7 sm:h-9 sm:w-9"
+                            textClassName="text-[22px] sm:text-[26px]"
+                            className="transition-opacity duration-300 group-hover:opacity-80"
                         />
                     </Link>
 
-                    <div className="pointer-events-auto flex items-center gap-2 sm:gap-4">
+                    <div className="pointer-events-auto flex items-center gap-2 sm:gap-3">
+                        <ThemeSwitch />
                         <LanguageSwitch />
                         {!user && (
                             <Link
                                 href="/login"
-                                className="hidden sm:inline-block text-sm font-medium text-[#5B5B5B] transition-colors hover:text-[#191919]"
+                                className="hidden sm:inline-block text-sm font-medium text-[#5B5B5B] transition-colors hover:text-[#191919] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F2]"
                             >
                                 {t.common.signIn}
                             </Link>
                         )}
                         <LiquidGlassLink
-                            href={user ? '/dashboard' : '/register'}
+                            href={user ? '/discover' : '/register'}
                             size="sm"
                         >
                             <span>
@@ -223,16 +238,16 @@ export default function Landing() {
                             lines={t.landing.heroLines}
                             icons={HERO_ICONS}
                             entrancePhrase={t.landing.heroEntrancePhrase}
-                            className="font-serif font-normal text-[clamp(36px,5.2vw,68px)] leading-[1.03] tracking-[-0.02em] text-[#191919]"
+                            className="font-serif font-normal text-[clamp(36px,5.2vw,68px)] leading-[1.03] tracking-[-0.02em] text-[#191919] dark:text-[#F4F4F2]"
                         />
                     </div>
 
                     <p
-                        className="blur-in mx-auto mt-6 max-w-[27em] text-[clamp(17px,15px+0.6vw,22px)] leading-[1.45] tracking-[-0.015em] text-[#6B6B66] [text-wrap:balance]"
+                        className="blur-in mx-auto mt-6 max-w-[27em] text-[clamp(17px,15px+0.6vw,22px)] leading-[1.45] tracking-[-0.015em] text-[#6B6B66] dark:text-[#A1A1AA] [text-wrap:balance]"
                         style={{ animationDelay: '90ms' }}
                     >
                         {t.landing.heroSubtitleBefore}
-                        <span className="font-mono text-[0.86em] text-emerald-700">628...</span>
+                        <span className="font-mono text-[0.86em] text-emerald-700 dark:text-emerald-400">628...</span>
                         {t.landing.heroSubtitleAfter}
                     </p>
 
@@ -240,15 +255,15 @@ export default function Landing() {
                         className="blur-in mt-9 flex flex-wrap items-center justify-center gap-4"
                         style={{ animationDelay: '160ms' }}
                     >
-                        <LiquidGlassLink href={user ? '/dashboard' : '/register'} size="md">
-                            <Sparkles className="h-4 w-4 text-zinc-700" />
+                        <LiquidGlassLink href={user ? '/discover' : '/register'} size="md">
+                            <Sparkles className="h-4 w-4 text-zinc-700 dark:text-zinc-200" />
                             <span>
                                 {user ? t.common.openDashboard : t.landing.heroCtaPrimary}
                             </span>
                         </LiquidGlassLink>
 
                         <LiquidGlassLink href="#continuity" size="md">
-                            <MapPin className="h-4 w-4 text-zinc-700" />
+                            <MapPin className="h-4 w-4 text-zinc-700 dark:text-zinc-200" />
                             <span>{t.landing.heroCtaSecondary}</span>
                         </LiquidGlassLink>
                     </div>
@@ -383,13 +398,13 @@ export default function Landing() {
                         onClick={() => setActiveDeck(2)}
                         className={`hero-deck-card ${getDeckPositionClass(2)} w-[228px] sm:w-[286px] h-[465px] sm:h-[530px]`}
                     >
-                        <IPhoneFrame className="h-full w-full" screenClassName="bg-[#FBFBFB]">
-                            <div className="border-b border-zinc-200/70 bg-white px-4 pt-1 pb-2.5">
+                        <IPhoneFrame className="h-full w-full" screenClassName="bg-[#FBFBFB] dark:bg-[#141517]">
+                            <div className="border-b border-zinc-200/70 bg-white px-4 pt-1 pb-2.5 dark:border-white/[0.08] dark:bg-[#18191C]">
                                 <div className="flex items-baseline justify-between">
-                                    <span className="font-serif text-lg text-[#191919]">
+                                    <span className="font-serif text-lg text-[#191919] dark:text-[#F4F4F2]">
                                         {t.landing.mockup.leads}
                                     </span>
-                                    <span className="font-mono text-[10px] text-zinc-400">
+                                    <span className="font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
                                         15 · 10 wa
                                     </span>
                                 </div>
@@ -428,18 +443,18 @@ export default function Landing() {
                                                     cycleDeckStage(idx);
                                                 }
                                             }}
-                                            className="flex items-center justify-between gap-2 rounded-2xl border border-zinc-200/75 bg-white px-3 py-2.5 shadow-2xs"
+                                            className="flex items-center justify-between gap-2 rounded-2xl border border-zinc-200/75 bg-white px-3 py-2.5 shadow-2xs dark:border-white/[0.08] dark:bg-[#1B1C20]"
                                         >
                                             <div className="min-w-0">
-                                                <div className="truncate text-[11.5px] font-medium text-[#191919]">
+                                                <div className="truncate text-[11.5px] font-medium text-[#191919] dark:text-[#F4F4F2]">
                                                     {row.name}
                                                 </div>
                                                 <div className="mt-0.5 flex items-center gap-2">
-                                                    <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-700">
+                                                    <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
                                                         <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                                                         {row.wa}
                                                     </span>
-                                                    <span className="inline-flex items-center gap-0.5 text-[10px] text-zinc-400">
+                                                    <span className="inline-flex items-center gap-0.5 text-[10px] text-zinc-400 dark:text-zinc-500">
                                                         <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
                                                         {row.rating}
                                                     </span>
@@ -469,9 +484,9 @@ export default function Landing() {
                         as="h2"
                         lines={t.landing.nichesTitle}
                         icons={NICHE_ICONS}
-                        className="font-sans font-normal text-[clamp(28px,4vw,54px)] leading-[1.04] tracking-[-0.04em] text-[#191919]"
+                        className="font-sans font-normal text-[clamp(28px,4vw,54px)] leading-[1.04] tracking-[-0.04em] text-[#191919] dark:text-[#F4F4F2]"
                     />
-                    <p className="mx-auto mt-4 max-w-lg text-[clamp(16px,1.4vw,20px)] text-[#5B5B5B]">
+                    <p className="mx-auto mt-4 max-w-lg text-[clamp(16px,1.4vw,20px)] text-[#5B5B5B] dark:text-[#A1A1AA]">
                         {t.landing.nichesSubtitle}
                     </p>
                 </div>
@@ -485,7 +500,7 @@ export default function Landing() {
                         {pillBox.ready && (
                             <span
                                 aria-hidden="true"
-                                className="pointer-events-none absolute left-0 top-0 rounded-full border border-black/[0.08] bg-white shadow-[0_6px_20px_rgba(0,0,0,0.06)] transition-[transform,width,height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                                className="pointer-events-none absolute left-0 top-0 rounded-full border border-black/[0.08] bg-white shadow-[0_6px_20px_rgba(0,0,0,0.06)] dark:border-white/[0.12] dark:bg-[#1E1F23] dark:shadow-[0_6px_20px_rgba(0,0,0,0.4)] transition-[transform,width,height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
                                 style={{
                                     width: `${pillBox.w}px`,
                                     height: `${pillBox.h}px`,
@@ -509,8 +524,8 @@ export default function Landing() {
                                     }}
                                     className={`relative z-10 inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm sm:text-base tracking-[-0.02em] transition-colors duration-300 cursor-pointer ${
                                         active
-                                            ? 'font-medium text-[#191919]'
-                                            : 'text-[#8D8D8D] hover:text-[#191919]'
+                                            ? 'font-medium text-[#191919] dark:text-[#F4F4F2]'
+                                            : 'text-[#8D8D8D] hover:text-[#191919] dark:text-[#8E8E93] dark:hover:text-[#F4F4F2]'
                                     }`}
                                 >
                                     <img
@@ -531,7 +546,7 @@ export default function Landing() {
                 <div className="relative mx-auto mt-6 flex max-w-3xl items-end justify-center">
                     <div className="phone-bottom-fade h-[440px] sm:h-[505px] overflow-hidden px-10 sm:px-16 pt-10 sm:pt-12">
                         <IPhoneFrame className="mx-auto w-[248px] sm:w-[310px] h-[480px] sm:h-[550px]">
-                            <div className="relative h-full w-full overflow-hidden bg-white">
+                            <div className="relative h-full w-full overflow-hidden bg-white dark:bg-[#161719]">
                                 {NICHE_VIEWS.map((niche, idx) => {
                                     const isActive = idx === activeViewIndex;
                                     return (
@@ -539,7 +554,7 @@ export default function Landing() {
                                             key={niche.id}
                                             src={niche.image}
                                             alt={niche.alt}
-                                            className={`absolute inset-0 block h-full w-full object-cover object-top transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                                            className={`absolute inset-0 block h-full w-full object-cover object-top transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] dark:brightness-90 dark:contrast-[1.03] ${
                                                 isActive
                                                     ? 'z-10 opacity-100 scale-100 blur-0'
                                                     : 'z-0 opacity-0 scale-[0.985] blur-[4px] pointer-events-none'
@@ -560,9 +575,9 @@ export default function Landing() {
                         as="h2"
                         lines={t.landing.continuityTitle}
                         icons={CONTINUITY_ICONS}
-                        className="font-sans font-normal text-[clamp(26px,3.6vw,48px)] leading-[1.04] tracking-[-0.04em] text-[#191919]"
+                        className="font-sans font-normal text-[clamp(26px,3.6vw,48px)] leading-[1.04] tracking-[-0.04em] text-[#191919] dark:text-[#F4F4F2]"
                     />
-                    <p className="mx-auto mt-4 max-w-lg text-[clamp(16px,1.4vw,20px)] text-[#5B5B5B]">
+                    <p className="mx-auto mt-4 max-w-lg text-[clamp(16px,1.4vw,20px)] text-[#5B5B5B] dark:text-[#A1A1AA]">
                         {t.landing.continuitySubtitle}
                     </p>
                 </div>
@@ -576,12 +591,12 @@ export default function Landing() {
                 >
                     <div className="mx-auto flex max-w-6xl flex-col items-center justify-center gap-8 lg:flex-row lg:items-end">
                         {/* Real Desktop Dashboard Screenshot */}
-                        <div className="w-full lg:w-[68%] rounded-[24px] border border-white/90 bg-white/85 p-2 shadow-[0_28px_80px_rgba(0,0,0,0.11)] backdrop-blur-md">
-                            <div className="overflow-hidden rounded-[17px] border border-black/[0.06] bg-white">
+                        <div className="w-full lg:w-[68%] rounded-[24px] border border-white/90 bg-white/85 p-2 shadow-[0_28px_80px_rgba(0,0,0,0.11)] backdrop-blur-md dark:border-white/[0.1] dark:bg-[#161719]/80 dark:shadow-[0_28px_80px_rgba(0,0,0,0.6)]">
+                            <div className="overflow-hidden rounded-[17px] border border-black/[0.06] bg-white dark:border-white/[0.08] dark:bg-[#111214]">
                                 <img
                                     src="/images/showcase/dashboard-desktop.png"
                                     alt="ToufuLeads live dashboard with normalized WhatsApp numbers"
-                                    className="block w-full object-cover object-top"
+                                    className="block w-full object-cover object-top dark:brightness-90 dark:contrast-[1.04]"
                                 />
                             </div>
                         </div>
@@ -592,7 +607,7 @@ export default function Landing() {
                                 <img
                                     src="/images/showcase/maps-mobile.png"
                                     alt="ToufuLeads extension running on Google Maps"
-                                    className="block h-full w-full object-cover object-top"
+                                    className="block h-full w-full object-cover object-top dark:brightness-90"
                                 />
                             </IPhoneFrame>
                         </div>
@@ -607,23 +622,23 @@ export default function Landing() {
                         as="h2"
                         lines={t.landing.closingLines}
                         icons={CLOSING_ICONS}
-                        className="font-sans font-normal text-[clamp(28px,4vw,54px)] leading-[1.03] tracking-[-0.04em] text-[#191919]"
+                        className="font-sans font-normal text-[clamp(28px,4vw,54px)] leading-[1.03] tracking-[-0.04em] text-[#191919] dark:text-[#F4F4F2]"
                     />
-                    <p className="mx-auto mt-5 max-w-md text-[clamp(16px,1.4vw,20px)] text-[#5B5B5B]">
+                    <p className="mx-auto mt-5 max-w-md text-[clamp(16px,1.4vw,20px)] text-[#5B5B5B] dark:text-[#A1A1AA]">
                         {t.landing.closingSubtitle}
                     </p>
                     <div className="mt-9 flex justify-center">
-                        <LiquidGlassLink href={user ? '/dashboard' : '/register'} size="lg">
+                        <LiquidGlassLink href={user ? '/discover' : '/register'} size="lg">
                             <span>{user ? t.common.openDashboard : t.landing.closingCta}</span>
-                            <ArrowRight className="h-4 w-4 text-zinc-700" />
+                            <ArrowRight className="h-4 w-4 text-zinc-700 dark:text-zinc-200" />
                         </LiquidGlassLink>
                     </div>
                 </div>
             </section>
 
             {/* Minimal Single-Row Hairline Footer */}
-            <footer className="border-t border-zinc-900/[0.07] px-5 py-7 sm:px-8">
-                <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 text-[14px] text-[#737373]">
+            <footer className="border-t border-zinc-900/[0.07] dark:border-white/[0.08] px-5 py-7 sm:px-8">
+                <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 text-[14px] text-[#737373] dark:text-[#8E8E93]">
                     <div className="flex flex-wrap items-center gap-2">
                         <span>ToufuLeads © {new Date().getFullYear()}</span>
                         <span>•</span>
@@ -633,13 +648,13 @@ export default function Landing() {
                     </div>
 
                     <div className="flex items-center gap-5">
-                        <Link href="/login" className="transition-colors hover:text-[#191919]">
+                        <Link href="/login" className="transition-colors hover:text-[#191919] dark:hover:text-[#F4F4F2]">
                             {t.common.signIn}
                         </Link>
-                        <Link href="/register" className="transition-colors hover:text-[#191919]">
+                        <Link href="/register" className="transition-colors hover:text-[#191919] dark:hover:text-[#F4F4F2]">
                             {t.common.createAccount}
                         </Link>
-                        <Link href="/dashboard" className="transition-colors hover:text-[#191919]">
+                        <Link href="/dashboard" className="transition-colors hover:text-[#191919] dark:hover:text-[#F4F4F2]">
                             {t.common.dashboard}
                         </Link>
                     </div>
