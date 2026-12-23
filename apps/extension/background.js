@@ -1,6 +1,7 @@
 const ALLOWED_ORIGINS = new Set([
     'http://localhost:8000',
     'http://127.0.0.1:8000',
+    'https://toufuleads.vercel.app',
 ]);
 
 const STORAGE_KEYS = {
