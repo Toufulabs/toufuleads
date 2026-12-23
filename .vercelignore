@@ -1,0 +1,10 @@
+apps/web/vendor
+apps/web/node_modules
+apps/web/.phpunit.cache
+apps/web/storage/*.key
+apps/web/storage/logs/*
+apps/web/database/*.sqlite
+apps/web/.env
+apps/web/.env.backup
+apps/web/.env.production
+apps/web/.phpunit.result.cache
