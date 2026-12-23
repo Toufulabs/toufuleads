@@ -266,4 +266,165 @@ class AiSettingsTest extends TestCase
         Http::assertSent(fn ($request) => $request->url() === 'https://google.serper.dev/search'
             && $request->hasHeader('X-API-KEY', 'submitted-serper-key'));
     }
+
+    public function test_user_can_save_multi_provider_ai_and_custom_search_settings(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->post('/settings/ai', [
+                'ai_provider' => 'anthropic',
+                'ai_model' => 'claude-3-5-sonnet-latest',
+                'ai_base_url' => 'https://api.anthropic.com/v1',
+                'ai_api_key' => 'sk-ant-secret-1234',
+                'web_search_provider' => 'custom',
+                'web_search_base_url' => 'https://search.example.com/search',
+                'web_search_auth_header' => 'x_api_key',
+                'web_search_api_key' => 'searx-token-5678',
+            ])
+            ->assertRedirect('/settings/ai');
+
+        $setting = $user->fresh()->aiSetting;
+        $this->assertNotNull($setting);
+        $this->assertSame('anthropic', $setting->ai_provider);
+        $this->assertSame('claude-3-5-sonnet-latest', $setting->ai_model);
+        $this->assertSame('https://api.anthropic.com/v1', $setting->ai_base_url);
+        $this->assertSame('sk-ant-secret-1234', $setting->resolvedAiApiKey());
+        $this->assertSame('custom', $setting->web_search_provider);
+        $this->assertSame('https://search.example.com/search', $setting->web_search_base_url);
+        $this->assertSame('x_api_key', $setting->web_search_auth_header);
+        $this->assertSame('searx-token-5678', $setting->web_search_api_key);
+
+        $this->actingAs($user)
+            ->get('/settings/ai')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Settings/AiIndex')
+                ->where('ai_provider', 'anthropic')
+                ->where('ai_model', 'claude-3-5-sonnet-latest')
+                ->where('ai_base_url', 'https://api.anthropic.com/v1')
+                ->where('web_search_provider', 'custom')
+                ->where('web_search_base_url', 'https://search.example.com/search')
+                ->where('web_search_auth_header', 'x_api_key')
+                ->where('has_ai_key', true)
+                ->where('has_search_key', true)
+                ->has('ai_providers')
+                ->has('search_providers')
+            );
+    }
+
+    public function test_update_blocks_unsafe_ssrf_endpoint_urls(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->from('/settings/ai')
+            ->post('/settings/ai', [
+                'ai_provider' => 'custom',
+                'ai_base_url' => 'http://169.254.169.254/latest/meta-data/',
+            ])
+            ->assertRedirect('/settings/ai')
+            ->assertSessionHasErrors('ai_base_url');
+
+        $this->actingAs($user)
+            ->from('/settings/ai')
+            ->post('/settings/ai', [
+                'web_search_provider' => 'custom',
+                'web_search_base_url' => 'http://169.254.169.254/search',
+            ])
+            ->assertRedirect('/settings/ai')
+            ->assertSessionHasErrors('web_search_base_url');
+    }
+
+    public function test_connection_supports_anthropic_openai_compatible_and_search_providers(): void
+    {
+        $user = User::factory()->create();
+
+        Http::fake([
+            'api.anthropic.com/*' => Http::response(['id' => 'msg_1', 'content' => [['text' => 'ok']]], 200),
+            'openrouter.ai/*' => Http::response(['data' => [['id' => 'openai/gpt-4o-mini']]], 200),
+            'api.search.brave.com/*' => Http::response(['web' => ['results' => []]], 200),
+            'api.exa.ai/*' => Http::response(['results' => []], 200),
+            'search.example.com/*' => Http::response(['results' => []], 200),
+            'html.duckduckgo.com/*' => Http::response('<html><body>ok</body></html>', 200),
+        ]);
+
+        // Anthropic AI test
+        $this->actingAs($user)
+            ->postJson('/settings/ai/test', [
+                'target' => 'ai',
+                'ai_provider' => 'anthropic',
+                'ai_model' => 'claude-3-5-haiku-latest',
+                'ai_api_key' => 'sk-ant-test-key',
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+
+        // OpenRouter OpenAI-compatible AI test
+        $this->actingAs($user)
+            ->postJson('/settings/ai/test', [
+                'target' => 'ai',
+                'ai_provider' => 'openrouter',
+                'ai_model' => 'openai/gpt-4o-mini',
+                'ai_api_key' => 'sk-or-test-key',
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+
+        // Brave Search test
+        $this->actingAs($user)
+            ->postJson('/settings/ai/test', [
+                'target' => 'search',
+                'web_search_provider' => 'brave',
+                'web_search_api_key' => 'brave-test-key',
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+
+        // Exa.ai Search test
+        $this->actingAs($user)
+            ->postJson('/settings/ai/test', [
+                'target' => 'search',
+                'web_search_provider' => 'exa',
+                'web_search_api_key' => 'exa-test-key',
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+
+        // Custom / SearXNG test with X-API-Key
+        $this->actingAs($user)
+            ->postJson('/settings/ai/test', [
+                'target' => 'search',
+                'web_search_provider' => 'custom',
+                'web_search_base_url' => 'https://search.example.com/search',
+                'web_search_auth_header' => 'x_api_key',
+                'web_search_api_key' => 'custom-searx-key',
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+
+        // DuckDuckGo no-key test
+        $this->actingAs($user)
+            ->postJson('/settings/ai/test', [
+                'target' => 'search',
+                'web_search_provider' => 'duckduckgo',
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+
+        Http::assertSent(fn ($request) => $request->url() === 'https://api.anthropic.com/v1/messages'
+            && $request->hasHeader('x-api-key', 'sk-ant-test-key'));
+
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'openrouter.ai/api/v1/models')
+            && $request->hasHeader('Authorization', 'Bearer sk-or-test-key'));
+
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'api.search.brave.com/res/v1/web/search')
+            && $request->hasHeader('X-Subscription-Token', 'brave-test-key'));
+
+        Http::assertSent(fn ($request) => $request->url() === 'https://api.exa.ai/search'
+            && $request->hasHeader('x-api-key', 'exa-test-key'));
+
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'search.example.com/search')
+            && $request->hasHeader('X-API-KEY', 'custom-searx-key'));
+    }
 }

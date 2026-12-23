@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from '@inertiajs/react';
-import { ArrowRight, Check, Download, Loader2, PlugZap, Unplug } from 'lucide-react';
+import { ArrowRight, Check, Download, Laptop, Loader2, PlugZap, Unplug } from 'lucide-react';
 import { LiquidGlassButton } from './LiquidGlassButton';
 import useAnimatedPresence from '../hooks/useAnimatedPresence';
 import useExtensionSync from '../hooks/useExtensionSync';
+import useMobileDevice from '../hooks/useMobileDevice';
 import { useLocale } from '../i18n/LocaleContext';
 
 export default function ExtensionSyncButton({
@@ -14,6 +15,7 @@ export default function ExtensionSyncButton({
     iconOnly = false,
 }) {
     const { t } = useLocale();
+    const isMobileDevice = useMobileDevice();
     const [open, setOpen] = useState(false);
     const containerRef = useRef(null);
     const { mounted: popoverMounted, closing: popoverClosing } = useAnimatedPresence(open, 150);
@@ -98,11 +100,19 @@ export default function ExtensionSyncButton({
                 >
                     <span
                         className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                            connected ? 'bg-emerald-500' : 'bg-zinc-400'
+                            connected
+                                ? 'bg-emerald-500'
+                                : isMobileDevice
+                                  ? 'bg-amber-400'
+                                  : 'bg-zinc-400'
                         }`}
                     />
                     <span className="truncate">
-                        {connected ? t.extension.syncedPill : t.extension.connectPill}
+                        {connected
+                            ? t.extension.syncedPill
+                            : isMobileDevice
+                              ? t.extension.mobilePill
+                              : t.extension.connectPill}
                     </span>
                 </button>
             ) : (
@@ -125,7 +135,11 @@ export default function ExtensionSyncButton({
 
             {popoverMounted && (
                 <div
-                    className={`absolute ${popoverPosition} w-[min(320px,calc(100vw-2rem))] rounded-[24px] border border-black/[0.07] bg-white p-5 shadow-[0_24px_60px_rgba(0,0,0,0.12)] dark:border-white/[0.1] dark:bg-[#18191C] dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)] z-50 will-change-transform ${
+                    className={`absolute ${popoverPosition} ${
+                        placement === 'up' && !iconOnly
+                            ? 'w-[min(228px,calc(100vw-2rem))] sm:w-[min(320px,calc(100vw-2rem))]'
+                            : 'w-[min(320px,calc(100vw-2rem))]'
+                    } rounded-[24px] border border-black/[0.07] bg-white p-5 shadow-[0_24px_60px_rgba(0,0,0,0.12)] dark:border-white/[0.1] dark:bg-[#18191C] dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)] z-50 will-change-transform ${
                         iconOnly || placement === 'up' ? 'origin-bottom-left' : 'origin-top-right'
                     } ${
                         popoverClosing
@@ -147,75 +161,86 @@ export default function ExtensionSyncButton({
                         </span>
                     </div>
 
-                    <form onSubmit={handleConnect} className="mt-3.5 space-y-3">
-                        <div>
-                            <label
-                                htmlFor="extension-id-input"
-                                className="block text-[11px] font-medium text-[#6B6B66] dark:text-[#A1A1AA] mb-1.5"
-                            >
-                                {t.extension.idLabel}
-                            </label>
-                            <input
-                                id="extension-id-input"
-                                type="text"
-                                value={extensionId}
-                                onChange={(e) => handleExtensionIdChange(e.target.value)}
-                                placeholder="e.g. abcdefghijklmnop..."
-                                className="w-full rounded-2xl border border-black/[0.08] bg-[#F8F8F8] px-3.5 py-2 font-mono text-xs text-[#191919] placeholder:text-[#8D8D8D] focus:border-black/25 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:placeholder:text-[#71717A] dark:focus:border-white/25 dark:focus:bg-[#1E1F23]"
-                            />
+                    {isMobileDevice ? (
+                        <div className="mt-3 space-y-3">
+                            <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200/80 bg-amber-50/60 p-3 dark:border-amber-500/25 dark:bg-amber-950/35">
+                                <Laptop className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
+                                <p className="text-[11.5px] leading-relaxed text-[#5B5B5B] dark:text-[#A1A1AA]">
+                                    {t.extension.mobileShortHint}
+                                </p>
+                            </div>
                         </div>
+                    ) : (
+                        <form onSubmit={handleConnect} className="mt-3.5 space-y-3">
+                            <div>
+                                <label
+                                    htmlFor="extension-id-input"
+                                    className="block text-[11px] font-medium text-[#6B6B66] dark:text-[#A1A1AA] mb-1.5"
+                                >
+                                    {t.extension.idLabel}
+                                </label>
+                                <input
+                                    id="extension-id-input"
+                                    type="text"
+                                    value={extensionId}
+                                    onChange={(e) => handleExtensionIdChange(e.target.value)}
+                                    placeholder="e.g. abcdefghijklmnop..."
+                                    className="w-full rounded-2xl border border-black/[0.08] bg-[#F8F8F8] px-3.5 py-2 font-mono text-base sm:text-xs text-[#191919] placeholder:text-[#8D8D8D] focus:border-black/25 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:placeholder:text-[#71717A] dark:focus:border-white/25 dark:focus:bg-[#1E1F23]"
+                                />
+                            </div>
 
-                        {feedback && (
-                            <p
-                                className={`text-xs ${
-                                    feedback.type === 'success'
-                                        ? 'text-emerald-700 dark:text-emerald-400'
-                                        : feedback.type === 'error'
-                                          ? 'text-rose-600 dark:text-rose-400'
-                                          : 'text-zinc-500 dark:text-zinc-400'
-                                }`}
-                            >
-                                {feedback.message}
-                            </p>
-                        )}
-
-                        <div className="flex items-center justify-between gap-2 pt-1">
-                            <button
-                                type="submit"
-                                disabled={syncing}
-                                className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-[#191919] px-4 py-2 text-xs font-medium text-white shadow-[0_8px_20px_rgba(0,0,0,0.14)] transition-all duration-200 hover:bg-[#262626] hover:scale-[0.985] dark:bg-[#F4F4F2] dark:text-[#111214] dark:hover:bg-white disabled:opacity-50 cursor-pointer"
-                            >
-                                {syncing ? (
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : connected ? (
-                                    <Check className="h-3.5 w-3.5 text-emerald-500" />
-                                ) : (
-                                    <PlugZap className="h-3.5 w-3.5" />
-                                )}
-                                <span>
-                                    {syncing ? t.extension.syncingBtn : t.extension.connectBtn}
-                                </span>
-                            </button>
-
-                            {connected && (
-                                <button
-                                    type="button"
-                                    onClick={handleDisconnect}
-                                    title={t.extension.disconnectTitle}
-                                    className={`inline-flex items-center gap-1 rounded-full border transition-all cursor-pointer ${
-                                        confirmDisconnect
-                                            ? 'border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-700 dark:border-rose-500/35 dark:bg-rose-950/50 dark:text-rose-300'
-                                            : 'border-black/[0.08] p-2 text-zinc-400 hover:bg-zinc-50 hover:text-zinc-700 dark:border-white/[0.1] dark:hover:bg-white/[0.06] dark:hover:text-zinc-200'
+                            {feedback && (
+                                <p
+                                    className={`text-xs ${
+                                        feedback.type === 'success'
+                                            ? 'text-emerald-700 dark:text-emerald-400'
+                                            : feedback.type === 'error'
+                                              ? 'text-rose-600 dark:text-rose-400'
+                                              : 'text-zinc-500 dark:text-zinc-400'
                                     }`}
                                 >
-                                    <Unplug className="h-3.5 w-3.5" />
-                                    {confirmDisconnect && (
-                                        <span>{t.extension.disconnectConfirm}</span>
-                                    )}
-                                </button>
+                                    {feedback.message}
+                                </p>
                             )}
-                        </div>
-                    </form>
+
+                            <div className="flex items-center justify-between gap-2 pt-1">
+                                <button
+                                    type="submit"
+                                    disabled={syncing}
+                                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-[#191919] px-4 py-2 text-xs font-medium text-white shadow-[0_8px_20px_rgba(0,0,0,0.14)] transition-all duration-200 hover:bg-[#262626] hover:scale-[0.985] dark:bg-[#F4F4F2] dark:text-[#111214] dark:hover:bg-white disabled:opacity-50 cursor-pointer"
+                                >
+                                    {syncing ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : connected ? (
+                                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                                    ) : (
+                                        <PlugZap className="h-3.5 w-3.5" />
+                                    )}
+                                    <span>
+                                        {syncing ? t.extension.syncingBtn : t.extension.connectBtn}
+                                    </span>
+                                </button>
+
+                                {connected && (
+                                    <button
+                                        type="button"
+                                        onClick={handleDisconnect}
+                                        title={t.extension.disconnectTitle}
+                                        className={`inline-flex items-center gap-1 rounded-full border transition-all cursor-pointer ${
+                                            confirmDisconnect
+                                                ? 'border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-700 dark:border-rose-500/35 dark:bg-rose-950/50 dark:text-rose-300'
+                                                : 'border-black/[0.08] p-2 text-zinc-400 hover:bg-zinc-50 hover:text-zinc-700 dark:border-white/[0.1] dark:hover:bg-white/[0.06] dark:hover:text-zinc-200'
+                                        }`}
+                                    >
+                                        <Unplug className="h-3.5 w-3.5" />
+                                        {confirmDisconnect && (
+                                            <span>{t.extension.disconnectConfirm}</span>
+                                        )}
+                                    </button>
+                                )}
+                            </div>
+                        </form>
+                    )}
 
                     <div className="mt-3.5 flex items-center justify-between border-t border-black/[0.06] dark:border-white/[0.08] pt-3 text-[11px]">
                         <a

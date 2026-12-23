@@ -18,9 +18,14 @@ class WebPageEnricherTest extends TestCase
     <script>var secret = "ignore@example.com 08111111111";</script>
 </head>
 <body>
+    <footer>
+        <a href="https://instagram.com/idntimes">Publisher IG</a>
+        <a href="https://tiktok.com/@idntimes">Publisher TikTok</a>
+    </footer>
     <h1>Daftar Food Creator Bandung</h1>
     <p>1. Raka Kuliner — <a href="https://wa.me/6281234567890?text=Halo">WA Endorse</a> | <a href="mailto:raka@kulinerbdg.id">Email</a></p>
     <p>Link bio: https://linktr.ee/rakakuliner dan Instagram https://instagram.com/rakakuliner</p>
+    <p>Hub: https://tiktok.com/discover/bandung https://instagram.com/popular/kuliner</p>
     <p>2. Sinta Bites — Hubungi 0819-8877-6655 atau admin@sintabites.com</p>
     <img src="avatar@2x.png" alt="logo" />
 </body>
@@ -28,7 +33,7 @@ class WebPageEnricherTest extends TestCase
 HTML;
 
         $enricher = new WebPageEnricher();
-        $parsed = $enricher->parseHtml($html);
+        $parsed = $enricher->parseHtml($html, 'https://www.idntimes.com/food/bandung');
 
         $this->assertStringContainsString('Daftar Food Creator Bandung', $parsed['excerpt']);
         $this->assertStringNotContainsString('var secret', $parsed['excerpt']);
@@ -132,5 +137,88 @@ HTML;
 
         // Directory with >3 numbers should not arbitrarily assign someone else's phone
         $this->assertNull($leads[1]['phone_wa']);
+    }
+
+    public function test_parse_html_decodes_cloudflare_and_obfuscated_academic_emails(): void
+    {
+        // "dosen@upi.edu" XOR-encoded with key 0x2a
+        $key = 0x2A;
+        $hex = sprintf('%02x', $key);
+        foreach (str_split('dosen@upi.edu') as $ch) {
+            $hex .= sprintf('%02x', ord($ch) ^ $key);
+        }
+
+        $html = <<<HTML
+<html><body>
+    <a href="/cdn-cgi/l/email-protection" data-cfemail="{$hex}">[email protected]</a>
+    <p>Kontak resmi: sekretariat [at] upi [dot] edu</p>
+</body></html>
+HTML;
+
+        $parsed = (new WebPageEnricher())->parseHtml($html, 'https://kd-cibiru.upi.edu/');
+
+        $this->assertContains('dosen@upi.edu', $parsed['contacts']['emails']);
+        $this->assertContains('sekretariat@upi.edu', $parsed['contacts']['emails']);
+    }
+
+    public function test_parse_html_preserves_inline_profile_links_and_resolves_relative_urls(): void
+    {
+        $html = <<<'HTML'
+<html><body>
+    <nav><a href="/home">Beranda</a></nav>
+    <div class="list">
+        <p><a href="/dosen/dr-maulana">Dr. Maulana</a> - PGSD Sumedang</p>
+        <p><a href="https://linktr.ee/rakakuliner">Raka Kuliner</a> - Bandung</p>
+    </div>
+</body></html>
+HTML;
+
+        $parsed = (new WebPageEnricher())->parseHtml($html, 'https://pgsd-sumedang.upi.edu/daftar-dosen');
+
+        $this->assertStringContainsString('Dr. Maulana [https://pgsd-sumedang.upi.edu/dosen/dr-maulana]', $parsed['excerpt']);
+        $this->assertStringContainsString('Raka Kuliner [https://linktr.ee/rakakuliner]', $parsed['excerpt']);
+        $this->assertStringNotContainsString('Beranda', $parsed['excerpt']);
+    }
+
+    public function test_enrich_search_results_falls_back_to_reader_on_429_and_extracts_explicit_whatsapp(): void
+    {
+        $readerMarkdown = <<<'MD'
+Title: Cinematographer | Video Editor Official: Instagram, X, Facebook, Threads | Linktree
+
+URL Source: https://linktr.ee/tkae24
+
+Markdown Content:
+# Cinematographer | Video Editor
+
+[Cinematographer | Video Editor WhatsApp](https://api.whatsapp.com/send?phone=263786273957 "Cinematographer | Video Editor WhatsApp")
+[Backup WA ID](https://api.whatsapp.com/send/?phone=6281234567890&text=Halo)
+
+## Explore other Linktrees
+
+Aaron Burriss@aaron.burriss
+
+Link in bio + tools
+
+*   [Link in bio Customize your Linktree](https://linktr.ee/link-in-bio)
+*   [Link shortener](https://linktr.ee/features/link-shortener)
+MD;
+
+        Http::fake([
+            'r.jina.ai/*' => Http::response($readerMarkdown, 200, ['Content-Type' => 'text/plain']),
+            'linktr.ee/tkae24' => Http::response('', 429),
+        ]);
+
+        $enricher = new WebPageEnricher();
+        $enriched = $enricher->enrichSearchResults([
+            [
+                'title' => 'Cinematographer | Video Editor Official | Linktree',
+                'link' => 'https://linktr.ee/tkae24',
+                'snippet' => 'Bio @tkae24',
+            ],
+        ]);
+
+        $this->assertSame(['263786273957', '6281234567890'], $enriched[0]['found_contacts']['phones'] ?? []);
+        $this->assertSame([], $enriched[0]['found_contacts']['emails'] ?? []);
+        $this->assertSame([], $enriched[0]['found_contacts']['bio_links'] ?? []);
     }
 }

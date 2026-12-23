@@ -207,6 +207,15 @@
             text-decoration: underline;
         }
 
+        .mail-link {
+            display: block;
+            margin-top: 2px;
+            font-size: 8px;
+            color: #191919;
+            text-decoration: underline;
+            word-break: break-all;
+        }
+
         .raw-phone {
             margin-top: 1.5px;
             font-family: 'JetBrains Mono', monospace;
@@ -315,6 +324,9 @@
                 <div class="summary-strip mono">
                     <strong>{{ $stats['total'] }}</strong> {{ $isId ? 'kontak' : 'leads' }}
                     · <span class="summary-wa">{{ $stats['wa'] }} WA</span>
+                    @if(($stats['email'] ?? 0) > 0)
+                        · {{ $stats['email'] }} email
+                    @endif
                     · {{ $stats['cold'] }} cold
                     · {{ $stats['warm'] }} warm
                     · {{ $stats['hot'] }} hot
@@ -340,12 +352,12 @@
             <thead>
                 <tr>
                     <th style="width: 4%; text-align: center;">#</th>
-                    <th style="width: 30%;">{{ $isId ? 'Bisnis & Alamat' : 'Business & Address' }}</th>
-                    <th style="width: 17%;">WhatsApp</th>
-                    <th style="width: 10%;">Rating</th>
-                    <th style="width: 9%;">Stage</th>
-                    <th style="width: 15%;">Database</th>
-                    <th style="width: 15%;">{{ $isId ? 'Tautan Langsung' : 'Direct Links' }}</th>
+                    <th style="width: 29%;">{{ $isId ? 'Kontak & Info' : 'Lead & Details' }}</th>
+                    <th style="width: 20%;">{{ $isId ? 'Kontak Langsung' : 'Contacts' }}</th>
+                    <th style="width: 11%;">{{ ($hasRatings ?? true) ? 'Rating' : ($isId ? 'Tipe / Platform' : 'Type / Platform') }}</th>
+                    <th style="width: 8%;">Stage</th>
+                    <th style="width: 13%;">Database</th>
+                    <th style="width: 15%;">{{ $isId ? 'Tautan' : 'Links' }}</th>
                 </tr>
             </thead>
             <tbody>
@@ -355,8 +367,15 @@
                         $siteHref = \App\Services\LeadExportService::safeExternalUrl($lead->website);
                         $mapsHref = \App\Services\LeadExportService::safeExternalUrl($lead->google_maps_url);
                         $sourceHref = \App\Services\LeadExportService::safeExternalUrl(\App\Services\LeadExportService::metaSourceUrl($lead));
+                        $distinctSourceHref = ($sourceHref && $sourceHref !== $siteHref && $sourceHref !== $mapsHref) ? $sourceHref : null;
                         $metaEmail = \App\Services\LeadExportService::metaEmail($lead);
                         $metaHandle = \App\Services\LeadExportService::metaPlatformHandle($lead);
+                        $metaOrg = \App\Services\LeadExportService::metaCompanyOrOrg($lead);
+                        $subParts = array_values(array_filter([
+                            $lead->category ?: null,
+                            $metaOrg,
+                            $lead->address ?: null,
+                        ]));
                         $stageClass = match ($lead->status) {
                             'warm' => 'stage-warm',
                             'hot' => 'stage-hot',
@@ -367,12 +386,8 @@
                         <td class="num-col mono">{{ $index + 1 }}</td>
                         <td>
                             <div class="biz-name">{{ $lead->name }}</div>
-                            @if($lead->category || $lead->address)
-                                <div class="biz-sub">
-                                    @if($lead->category){{ $lead->category }}@endif
-                                    @if($lead->category && $lead->address) · @endif
-                                    @if($lead->address){{ $lead->address }}@endif
-                                </div>
+                            @if($subParts !== [])
+                                <div class="biz-sub">{{ implode(' · ', $subParts) }}</div>
                             @endif
                             @if($lead->notes)
                                 <div class="biz-note">{{ \Illuminate\Support\Str::limit($lead->notes, 110) }}</div>
@@ -386,11 +401,14 @@
                                 @endif
                             @elseif($lead->phone_raw)
                                 <div class="raw-phone">{{ $lead->phone_raw }}</div>
-                            @elseif($metaEmail)
-                                <a href="mailto:{{ $metaEmail }}" class="ext-link">{{ $metaEmail }}</a>
-                            @elseif($metaHandle)
+                            @endif
+                            @if($metaEmail)
+                                <a href="mailto:{{ $metaEmail }}" class="mail-link">{{ $metaEmail }}</a>
+                            @endif
+                            @if($metaHandle)
                                 <div class="raw-phone">{{ $metaHandle }}</div>
-                            @else
+                            @endif
+                            @if(!$waHref && !$lead->phone_raw && !$metaEmail && !$metaHandle)
                                 <span class="muted">—</span>
                             @endif
                         </td>
@@ -400,6 +418,8 @@
                                 @if($lead->reviews_count !== null)
                                     <div class="rating-count mono">({{ number_format((int) $lead->reviews_count) }})</div>
                                 @endif
+                            @elseif($lead->entity_type || $lead->source_type)
+                                <span class="db-name">{{ ucfirst((string) ($lead->entity_type ?: $lead->source_type)) }}</span>
                             @else
                                 <span class="muted">—</span>
                             @endif
@@ -415,14 +435,15 @@
                                 <a href="{{ $waHref }}" class="ext-link">WhatsApp</a>
                             @endif
                             @if($siteHref)
-                                <a href="{{ $siteHref }}" class="ext-link">Website</a>
-                            @elseif($sourceHref)
-                                <a href="{{ $sourceHref }}" class="ext-link">Source</a>
+                                <a href="{{ $siteHref }}" class="ext-link">{{ $lead->website_type === 'social' ? ($isId ? 'Sosmed' : 'Social') : 'Website' }}</a>
+                            @endif
+                            @if($distinctSourceHref)
+                                <a href="{{ $distinctSourceHref }}" class="ext-link">Source</a>
                             @endif
                             @if($mapsHref)
                                 <a href="{{ $mapsHref }}" class="ext-link">Maps</a>
                             @endif
-                            @if(!$waHref && !$siteHref && !$sourceHref && !$mapsHref)
+                            @if(!$waHref && !$siteHref && !$distinctSourceHref && !$mapsHref)
                                 <span class="muted">—</span>
                             @endif
                         </td>
@@ -435,7 +456,7 @@
     <div class="footer-note">
         <table class="footer-table">
             <tr>
-                <td>ToufuLeads · Google Maps Lead Extractor &amp; WhatsApp CRM</td>
+                <td>ToufuLeads · Lead Discovery &amp; Outreach CRM</td>
                 <td style="text-align: right;" class="mono">{{ $generatedAt }}</td>
             </tr>
         </table>

@@ -110,14 +110,27 @@ class LeadFilterQuery
 
         $search = isset($filters['search']) ? trim((string) $filters['search']) : '';
         if ($search !== '') {
-            $like = '%'.$search.'%';
-            $query->where(function (Builder $sub) use ($like): void {
-                $sub->where('name', 'like', $like)
-                    ->orWhere('category', 'like', $like)
-                    ->orWhere('address', 'like', $like)
-                    ->orWhere('phone_raw', 'like', $like)
-                    ->orWhere('phone_wa', 'like', $like);
-            });
+            if (preg_match('/^\+?\d[\d\s\-]{3,}$/', $search)) {
+                $digits = (string) preg_replace('/\D+/', '', $search);
+                $prefix = str_starts_with($digits, '08') ? '62'.substr($digits, 1) : $digits;
+                $like = '%'.$search.'%';
+                $digitsLike = '%'.$digits.'%';
+
+                $query->where(function (Builder $sub) use ($like, $digitsLike, $prefix): void {
+                    $sub->where('phone_wa', 'like', $prefix.'%')
+                        ->orWhere('phone_wa', 'like', $digitsLike)
+                        ->orWhere('phone_raw', 'like', $like);
+                });
+            } else {
+                $like = '%'.$search.'%';
+                $query->where(function (Builder $sub) use ($like): void {
+                    $sub->where('name', 'like', $like)
+                        ->orWhere('category', 'like', $like)
+                        ->orWhere('address', 'like', $like)
+                        ->orWhere('phone_raw', 'like', $like)
+                        ->orWhere('phone_wa', 'like', $like);
+                });
+            }
         }
 
         $campaignIds = $filters['campaign_ids'] ?? [];

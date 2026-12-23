@@ -1,28 +1,32 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 import {
     Check,
     ChevronLeft,
     Copy,
     ExternalLink,
+    Loader2,
     MessageCircle,
     SkipForward,
+    Sparkles,
     Star,
 } from 'lucide-react';
 import StagePill from './StagePill';
-import { buildWhatsAppUrl, formatWaMessage, resolveActiveTemplate } from './WhatsAppTemplateHelper';
+import useLeadPitchComposer from '../hooks/useLeadPitchComposer';
 import { useLocale } from '../i18n/LocaleContext';
+import { normalizeExternalUrl } from '../utils/url';
 
 export default function FocusQueueWorkspace({
     queueLeads = [],
     waTemplates = [],
     selectedTemplateId,
+    activeCampaign = null,
     onSelectTemplate,
     onStageChange,
 }) {
     const { t } = useLocale();
     const [queueIndex, setQueueIndex] = useState(0);
-    const [queueMessage, setQueueMessage] = useState('');
+    const pendingAdvanceLeadIdRef = useRef(null);
     const [photoFailed, setPhotoFailed] = useState(false);
     const [copiedWa, setCopiedWa] = useState(false);
     const [noteDraft, setNoteDraft] = useState('');
@@ -31,7 +35,41 @@ export default function FocusQueueWorkspace({
 
     const safeIndex = queueLeads.length > 0 ? Math.min(queueIndex, queueLeads.length - 1) : 0;
     const currentLead = queueLeads[safeIndex] || null;
-    const activeTemplate = resolveActiveTemplate(waTemplates, selectedTemplateId);
+    const safeMapsUrl = normalizeExternalUrl(currentLead?.google_maps_url);
+    const safeWebsiteUrl = normalizeExternalUrl(currentLead?.website);
+
+    useEffect(() => {
+        const sentLeadId = pendingAdvanceLeadIdRef.current;
+        if (!sentLeadId) return;
+        pendingAdvanceLeadIdRef.current = null;
+        const stillIndex = queueLeads.findIndex((item) => item.id === sentLeadId);
+        if (stillIndex !== -1) {
+            setQueueIndex((prev) => (prev + 1 < queueLeads.length ? prev + 1 : prev));
+        }
+    }, [queueLeads]);
+
+    const {
+        activeTemplate,
+        messageDraft: queueMessage,
+        setMessageDraft: setQueueMessage,
+        generatingPitch,
+        pitchStatus,
+        sendingWa,
+        handlePickTemplate,
+        handlePersonalizeAi,
+        handleSendWhatsApp: handleSendAndNext,
+    } = useLeadPitchComposer({
+        lead: currentLead,
+        waTemplates,
+        selectedTemplateId,
+        activeCampaign,
+        onSelectTemplate,
+        onAfterSend: (sentLead) => {
+            if (sentLead?.id) {
+                pendingAdvanceLeadIdRef.current = sentLead.id;
+            }
+        },
+    });
 
     useEffect(() => {
         setPhotoFailed(false);
@@ -39,14 +77,12 @@ export default function FocusQueueWorkspace({
         setSavedNoteFlash(false);
 
         if (!currentLead) {
-            setQueueMessage('');
             setNoteDraft('');
             return;
         }
 
-        setQueueMessage(formatWaMessage(currentLead, activeTemplate.body));
         setNoteDraft(currentLead.notes ?? '');
-    }, [currentLead?.id, currentLead?.notes, activeTemplate.body]);
+    }, [currentLead?.id, currentLead?.notes]);
 
     if (!currentLead) {
         return (
@@ -82,26 +118,6 @@ export default function FocusQueueWorkspace({
                     setTimeout(() => setSavedNoteFlash(false), 1800);
                 },
                 onError: () => setSavingNote(false),
-            },
-        );
-    };
-
-    const handleSendAndNext = () => {
-        if (!currentLead.phone_wa) return;
-        window.open(
-            buildWhatsAppUrl(currentLead, activeTemplate.body, queueMessage),
-            '_blank',
-            'noopener,noreferrer',
-        );
-        router.patch(
-            `/leads/${currentLead.id}`,
-            { log_contact: true },
-            {
-                preserveScroll: true,
-                preserveState: true,
-                onSuccess: () => {
-                    setQueueIndex((prev) => (prev + 1 < queueLeads.length ? prev + 1 : prev));
-                },
             },
         );
     };
@@ -226,11 +242,11 @@ export default function FocusQueueWorkspace({
                 </div>
 
                 {/* External Links */}
-                {(currentLead.google_maps_url || currentLead.website) && (
+                {(safeMapsUrl || safeWebsiteUrl) && (
                     <div className="mt-3.5 flex flex-wrap items-center gap-2">
-                        {currentLead.google_maps_url && (
+                        {safeMapsUrl && (
                             <a
-                                href={currentLead.google_maps_url}
+                                href={safeMapsUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 rounded-full border border-black/[0.08] bg-white px-3 py-1 text-[11px] font-medium text-[#191919] hover:border-black/20 dark:border-white/[0.1] dark:bg-[#1E1F23] dark:text-[#F4F4F2] dark:hover:border-white/25 transition-colors"
@@ -239,9 +255,9 @@ export default function FocusQueueWorkspace({
                                 <ExternalLink className="h-2.5 w-2.5 text-[#8D8D8D]" />
                             </a>
                         )}
-                        {currentLead.website && (
+                        {safeWebsiteUrl && (
                             <a
-                                href={currentLead.website}
+                                href={safeWebsiteUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 rounded-full border border-black/[0.08] bg-white px-3 py-1 text-[11px] font-medium text-[#191919] hover:border-black/20 dark:border-white/[0.1] dark:bg-[#1E1F23] dark:text-[#F4F4F2] dark:hover:border-white/25 transition-colors"
@@ -259,34 +275,70 @@ export default function FocusQueueWorkspace({
 
                 {/* WhatsApp Composer */}
                 <div className="mt-5 space-y-2.5 border-t border-black/[0.05] dark:border-white/[0.08] pt-4">
-                    {waTemplates.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                            {waTemplates.map((tpl) => {
-                                const active = activeTemplate.id === tpl.id;
-                                return (
-                                    <button
-                                        key={tpl.id}
-                                        type="button"
-                                        onClick={() => onSelectTemplate(tpl.id)}
-                                        className={`rounded-full px-3 py-1 text-[11px] transition-colors cursor-pointer ${
-                                            active
-                                                ? 'bg-[#F2F3F2] font-medium text-[#191919] dark:bg-white/[0.12] dark:text-[#F4F4F2]'
-                                                : 'text-[#8D8D8D] hover:text-[#191919] dark:text-[#8E8E93] dark:hover:text-[#F4F4F2]'
-                                        }`}
-                                    >
-                                        {tpl.name}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        {waTemplates.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                                {waTemplates.map((tpl) => {
+                                    const active = activeTemplate.id === tpl.id;
+                                    return (
+                                        <button
+                                            key={tpl.id}
+                                            type="button"
+                                            onClick={() => handlePickTemplate(tpl)}
+                                            className={`rounded-full px-3 py-1 text-[11px] transition-colors cursor-pointer ${
+                                                active
+                                                    ? 'bg-[#F2F3F2] font-medium text-[#191919] dark:bg-white/[0.12] dark:text-[#F4F4F2]'
+                                                    : 'text-[#8D8D8D] hover:text-[#191919] dark:text-[#8E8E93] dark:hover:text-[#F4F4F2]'
+                                            }`}
+                                        >
+                                            {tpl.name}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        ) : (
+                            <span />
+                        )}
+
+                        <button
+                            type="button"
+                            onClick={() => handlePersonalizeAi()}
+                            disabled={generatingPitch}
+                            className="inline-flex items-center gap-1 rounded-full border border-black/[0.08] bg-white px-3 py-1 text-[11px] font-medium text-[#191919] transition-colors hover:bg-black/[0.03] dark:border-white/[0.1] dark:bg-[#1E1F23] dark:text-[#F4F4F2] dark:hover:bg-white/[0.08] disabled:opacity-50 cursor-pointer"
+                        >
+                            {generatingPitch ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                                <Sparkles className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                            )}
+                            <span>
+                                {generatingPitch
+                                    ? t.inspector.personalizingAi
+                                    : t.inspector.personalizeAiBtn}
+                            </span>
+                        </button>
+                    </div>
 
                     <textarea
                         rows={4}
                         value={queueMessage}
                         onChange={(e) => setQueueMessage(e.target.value)}
-                        className="w-full rounded-2xl border border-black/[0.07] bg-[#FBFBFB] px-4 py-3 text-sm leading-relaxed text-[#191919] focus:border-black/20 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:focus:border-white/25 dark:focus:bg-[#1E1F23] transition-colors"
+                        className="w-full rounded-2xl border border-black/[0.07] bg-[#FBFBFB] px-4 py-3 text-base sm:text-sm leading-relaxed text-[#191919] focus:border-black/20 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:focus:border-white/25 dark:focus:bg-[#1E1F23] transition-colors"
                     />
+
+                    {pitchStatus && (
+                        <p
+                            className={`text-[11px] ${
+                                pitchStatus === 'ai'
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-[#8D8D8D] dark:text-[#8E8E93]'
+                            }`}
+                        >
+                            {pitchStatus === 'ai'
+                                ? t.inspector.aiPitchBadge
+                                : t.inspector.aiFallbackNotice}
+                        </p>
+                    )}
                 </div>
 
                 {/* Quick Inline Note */}
@@ -296,7 +348,7 @@ export default function FocusQueueWorkspace({
                         value={noteDraft}
                         onChange={(e) => setNoteDraft(e.target.value)}
                         placeholder={t.inspector.notePlaceholder}
-                        className="flex-1 rounded-full border border-black/[0.07] bg-[#FAFAFA] px-3.5 py-2 text-xs text-[#191919] placeholder:text-[#A0A0A0] focus:border-black/20 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:placeholder:text-[#71717A] dark:focus:border-white/25 dark:focus:bg-[#1E1F23] transition-colors"
+                        className="flex-1 rounded-full border border-black/[0.07] bg-[#FAFAFA] px-3.5 py-2 text-base sm:text-xs text-[#191919] placeholder:text-[#A0A0A0] focus:border-black/20 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:placeholder:text-[#71717A] dark:focus:border-white/25 dark:focus:bg-[#1E1F23] transition-colors"
                     />
                     {(noteDirty || savedNoteFlash) && (
                         <button
@@ -314,7 +366,8 @@ export default function FocusQueueWorkspace({
                     <button
                         type="button"
                         onClick={handleSendAndNext}
-                        className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#191919] px-6 text-sm font-medium text-white shadow-[0_10px_24px_rgba(0,0,0,0.15)] transition-all hover:bg-[#262626] active:scale-[0.985] dark:bg-[#F4F4F2] dark:text-[#111214] dark:hover:bg-white cursor-pointer"
+                        disabled={sendingWa || !queueMessage.trim()}
+                        className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#191919] px-6 text-sm font-medium text-white shadow-[0_10px_24px_rgba(0,0,0,0.15)] transition-all hover:bg-[#262626] active:scale-[0.985] dark:bg-[#F4F4F2] dark:text-[#111214] dark:hover:bg-white disabled:opacity-50 cursor-pointer"
                     >
                         <MessageCircle className="h-4 w-4 text-emerald-500" />
                         <span>

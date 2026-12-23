@@ -5,7 +5,9 @@ namespace Tests\Feature\Api\V1;
 use App\Models\Campaign;
 use App\Models\Lead;
 use App\Models\User;
+use App\Models\UserAiSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -425,5 +427,226 @@ class ApiV1Test extends TestCase
 
         $this->assertDatabaseMissing('leads', ['place_id' => 'ChIJ_BRAND_NEW']);
         $this->assertDatabaseCount('leads', 2);
+    }
+
+    public function test_discover_extract_enriches_serp_and_saves_leads_with_schema(): void
+    {
+        $this->postJson('/api/v1/discover/extract', [
+            'campaign_id' => 1,
+            'prompt' => 'food vlogger bandung',
+            'results' => [
+                ['title' => 'Test', 'link' => 'https://example.com', 'snippet' => 'test'],
+            ],
+        ])->assertUnauthorized();
+
+        $user = User::factory()->create();
+        $otherUser = User::factory()->create();
+        $otherCampaign = Campaign::create([
+            'user_id' => $otherUser->id,
+            'name' => 'Other DB',
+            'keyword' => 'k',
+            'location' => 'l',
+            'mode' => 'gmaps',
+            'status' => 'active',
+        ]);
+        $ownCampaign = Campaign::create([
+            'user_id' => $user->id,
+            'name' => 'Food Vlogger Bandung',
+            'keyword' => 'food vlogger',
+            'location' => 'Bandung',
+            'mode' => 'ai',
+            'status' => 'active',
+        ]);
+
+        UserAiSetting::create([
+            'user_id' => $user->id,
+            'gemini_api_key' => 'gem-ext-key',
+        ]);
+
+        Sanctum::actingAs($user);
+
+        $this->postJson('/api/v1/discover/extract', [
+            'campaign_id' => $otherCampaign->id,
+            'prompt' => 'food vlogger bandung',
+            'results' => [
+                ['title' => 'Test', 'link' => 'https://example.com', 'snippet' => 'test'],
+            ],
+        ])->assertForbidden();
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => ['parts' => [[
+                        'text' => json_encode([
+                            'leads' => [[
+                                'name' => 'Nadia Kuliner',
+                                'phone_raw' => null,
+                                'entity_type' => 'creator',
+                                'meta' => [
+                                    'handle' => '@nadiakuliner',
+                                    'platform' => 'instagram',
+                                    'niche' => 'culinary',
+                                    'contact_url' => 'https://linktr.ee/nadiakuliner',
+                                    'source_url' => 'https://blogkuliner.test/bdg',
+                                    'ai_score' => 94,
+                                    'ai_reason' => 'Food vlogger Bandung aktif.',
+                                ],
+                            ]],
+                        ]),
+                    ]]],
+                ]],
+            ], 200),
+            'blogkuliner.test/*' => Http::response(
+                '<html><body><p>Nadia Kuliner (@nadiakuliner) review kuliner Bandung.</p></body></html>',
+                200,
+                ['Content-Type' => 'text/html']
+            ),
+            'linktr.ee/*' => Http::response(
+                '<html><body><a href="https://wa.me/6281277778888">WA</a><a href="mailto:nadia@kuliner.id">Email</a></body></html>',
+                200,
+                ['Content-Type' => 'text/html']
+            ),
+        ]);
+
+        $this->postJson('/api/v1/discover/extract', [
+            'campaign_id' => $ownCampaign->id,
+            'prompt' => 'food vlogger bandung',
+            'entity_type' => 'auto',
+            'results' => [
+                [
+                    'title' => 'Daftar Food Vlogger Bandung',
+                    'link' => 'https://blogkuliner.test/bdg',
+                    'snippet' => 'Rekomendasi food vlogger di Bandung.',
+                ],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('entity_type', 'creator')
+            ->assertJsonPath('count', 1)
+            ->assertJsonPath('items.0.phone_wa', '6281277778888')
+            ->assertJsonPath('items.0.meta.email', 'nadia@kuliner.id');
+
+        $lead = Lead::where('user_id', $user->id)->first();
+        $this->assertNotNull($lead);
+        $this->assertSame('Nadia Kuliner', $lead->name);
+        $this->assertSame('6281277778888', $lead->phone_wa);
+        $this->assertSame('nadia@kuliner.id', $lead->meta['email']);
+        $this->assertNotNull($ownCampaign->fresh()->getRawOriginal('schema'));
+    }
+
+    public function test_discover_extract_falls_back_deterministically_when_gemini_returns_503(): void
+    {
+        $user = User::factory()->create();
+        $campaign = Campaign::create([
+            'user_id' => $user->id,
+            'name' => 'Fallback DB',
+            'keyword' => 'k',
+            'location' => 'l',
+            'mode' => 'ai',
+            'status' => 'active',
+        ]);
+
+        UserAiSetting::create([
+            'user_id' => $user->id,
+            'gemini_api_key' => 'gem-503-key',
+        ]);
+
+        Sanctum::actingAs($user);
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'error' => ['code' => 503, 'message' => 'This model is currently experiencing high demand.'],
+            ], 503),
+            'instagram.com/*' => Http::response('', 200),
+        ]);
+
+        $this->postJson('/api/v1/discover/extract', [
+            'campaign_id' => $campaign->id,
+            'prompt' => 'food vlogger bandung',
+            'entity_type' => 'creator',
+            'results' => [
+                [
+                    'title' => 'Bandung Foodies (@bandungfoodies) • Instagram photos and videos',
+                    'link' => 'https://www.instagram.com/bandungfoodies/',
+                    'snippet' => 'Kuliner Bandung. WA 081233334444 | hi@bandungfoodies.id',
+                ],
+                [
+                    'title' => 'Food Vlogger Recommendations in Bandung',
+                    'link' => 'https://www.tiktok.com/discover/food-vlogger-bandung',
+                    'snippet' => 'Discover videos related to food vlogger bandung.',
+                ],
+                [
+                    'title' => 'Food Vlogger Bandung • 2.4K reels',
+                    'link' => 'https://www.instagram.com/popular/food-vlogger-bandung',
+                    'snippet' => 'Popular reels.',
+                ],
+                [
+                    'title' => 'Top Food Influencers on Instagram in Bandung',
+                    'link' => 'https://heepsy.com/en/find-influencers-in-bandung',
+                    'snippet' => 'Directory list.',
+                ],
+                [
+                    'title' => 'tolong info rekomendasi food vlogger bandung',
+                    'link' => 'https://www.threads.net/@widanurr18/post/123',
+                    'snippet' => 'tolong info rekomendasi food vlogger dong',
+                ],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('used_ai_fallback', true)
+            ->assertJsonPath('count', 1)
+            ->assertJsonPath('items.0.phone_wa', '6281233334444')
+            ->assertJsonPath('items.0.meta.email', 'hi@bandungfoodies.id');
+    }
+
+    public function test_discover_extract_parses_academic_people_and_directories_on_fallback(): void
+    {
+        $user = User::factory()->create();
+        $campaign = Campaign::create([
+            'user_id' => $user->id,
+            'name' => 'Dosen UPI',
+            'keyword' => 'dosen',
+            'location' => 'Bandung',
+            'mode' => 'ai',
+            'status' => 'active',
+        ]);
+
+        UserAiSetting::create([
+            'user_id' => $user->id,
+            'gemini_api_key' => 'gem-503-key',
+        ]);
+
+        Sanctum::actingAs($user);
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'error' => ['code' => 503, 'message' => 'This model is currently experiencing high demand.'],
+            ], 503),
+            'fpti.upi.edu/*' => Http::response('', 200),
+        ]);
+
+        $response = $this->postJson('/api/v1/discover/extract', [
+            'campaign_id' => $campaign->id,
+            'prompt' => 'dosen universitas pendidikan indonesia',
+            'entity_type' => 'auto',
+            'results' => [
+                [
+                    'title' => 'SDM - FPTI UPI',
+                    'link' => 'https://fpti.upi.edu/menu/sdm',
+                    'snippet' => 'Dosen ; Dr. Nisa Aulia Saputra, M.Pd. ; Dr. Budi Santoso, M.T.',
+                ],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('entity_type', 'person')
+            ->assertJsonPath('used_ai_fallback', true);
+
+        $names = Lead::where('campaign_id', $campaign->id)->pluck('name')->all();
+        $this->assertContains('Dr. Nisa Aulia Saputra, M.Pd.', $names);
+        $this->assertContains('Dr. Budi Santoso, M.T.', $names);
+        $this->assertContains('SDM - FPTI UPI', $names);
     }
 }

@@ -7,11 +7,11 @@ use App\Http\Controllers\Controller;
 use App\Models\Campaign;
 use App\Models\Lead;
 use App\Services\AiDiscoveryService;
-use App\Services\PhoneNormalizer;
+use App\Services\DiscoverSuggestionService;
+use App\Services\LeadPersistenceService;
 use App\Services\WebPageEnricher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -20,7 +20,7 @@ class DiscoverController extends Controller
     /**
      * Display the AI Discovery Hub page.
      */
-    public function index(Request $request): Response
+    public function index(Request $request, DiscoverSuggestionService $suggestionService): Response
     {
         $user = $request->user();
 
@@ -30,8 +30,17 @@ class DiscoverController extends Controller
             ->limit(8)
             ->get(['id', 'name', 'keyword', 'location', 'mode', 'status']);
 
+        $setting = $user->aiSetting()->first();
+        $resolvedKeys = (new AiDiscoveryService($user))->resolveKeys();
+
         return Inertia::render('Discover/Index', [
             'campaigns' => $campaigns,
+            'suggestions' => $suggestionService->suggestionsFor($user, $campaigns),
+            'setupStatus' => [
+                'has_offer_profile' => filled($setting?->default_offer_profile),
+                'has_ai_key' => (bool) ($resolvedKeys['ai_ready'] ?? false),
+                'onboarding_completed' => $setting?->onboarding_completed_at !== null,
+            ],
         ]);
     }
 
@@ -39,8 +48,12 @@ class DiscoverController extends Controller
      * Run AI discovery: classify the prompt, redirect to Maps when local,
      * or search the web and extract candidate leads via Gemini.
      */
-    public function search(Request $request): JsonResponse
+    public function search(Request $request, DiscoverSuggestionService $suggestionService): JsonResponse
     {
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(90);
+        }
+
         $validated = $request->validate([
             'prompt' => ['required', 'string', 'max:1000'],
             'source' => ['required', 'string', 'in:auto,google_maps,web_social'],
@@ -59,6 +72,7 @@ class DiscoverController extends Controller
 
         $prompt = trim($validated['prompt']);
         $source = $validated['source'];
+        $suggestionService->recordSearch($user, $prompt, $source);
 
         try {
             $service = new AiDiscoveryService($user);
@@ -78,6 +92,7 @@ class DiscoverController extends Controller
                     'keyword' => $keyword,
                     'location' => $location,
                     'target_entity' => 'business',
+                    'suggestions' => $suggestionService->suggestionsFor($user),
                 ]);
             }
 
@@ -86,25 +101,36 @@ class DiscoverController extends Controller
             $rawResults = $service->searchWeb(
                 $classified['search_queries'],
                 $keys['search_provider'],
-                $keys['search']
+                $keys['search'],
+                $keys['search_options'] ?? []
             );
 
             $enricher = new WebPageEnricher();
-            $enrichedResults = $enricher->enrichSearchResults($rawResults, 8);
+            $enrichedResults = $enricher->enrichSearchResults($rawResults, 5);
 
             $items = $service->extractLeads(
                 $prompt,
                 $classified['target_entity'],
                 $enrichedResults,
-                (string) ($keys['gemini'] ?? '')
+                (string) ($keys['ai_key'] ?? '')
             );
 
-            $items = $enricher->enrichMissingContacts($items, 6);
+            $items = $enricher->enrichMissingContacts($items, 4);
+            $items = array_map(function (array $item) use ($prompt): array {
+                $itemMeta = is_array($item['meta'] ?? null) ? $item['meta'] : [];
+                if (blank($itemMeta['search_keyword'] ?? null) && $prompt !== '') {
+                    $itemMeta['search_keyword'] = mb_substr($prompt, 0, 200, 'UTF-8');
+                }
+                $item['meta'] = $itemMeta;
+
+                return $item;
+            }, $items);
 
             return response()->json([
                 'mode' => 'ai_results',
                 'target_entity' => $classified['target_entity'],
                 'items' => $items,
+                'suggestions' => $suggestionService->suggestionsFor($user),
             ]);
         } catch (AiDiscoveryException $e) {
             return response()->json([
@@ -118,7 +144,7 @@ class DiscoverController extends Controller
      * Save one or more AI-discovered candidates into a campaign.
      * Deduplicates by place_id (per user) and updates the existing lead.
      */
-    public function save(Request $request): JsonResponse
+    public function save(Request $request, LeadPersistenceService $persistence): JsonResponse
     {
         $validated = $request->validate([
             'campaign_id' => ['required', 'integer'],
@@ -141,159 +167,35 @@ class DiscoverController extends Controller
             abort(403);
         }
 
-        $allowedSources = [
-            Lead::SOURCE_GOOGLE_MAPS,
-            Lead::SOURCE_AI_WEB_SEARCH,
-            Lead::SOURCE_MANUAL,
-        ];
-        $allowedEntities = [
-            Lead::ENTITY_BUSINESS,
-            Lead::ENTITY_CREATOR,
-            Lead::ENTITY_ORGANIZATION,
-            'person',
-        ];
-
-        $saved = [];
-
-        DB::transaction(function () use ($validated, $user, $campaign, $allowedSources, $allowedEntities, &$saved): void {
-            foreach ($validated['items'] as $item) {
-                $placeId = trim((string) $item['place_id']);
-                $sourceType = in_array($item['source_type'] ?? null, $allowedSources, true)
-                    ? $item['source_type']
-                    : Lead::SOURCE_AI_WEB_SEARCH;
-                $entityType = in_array($item['entity_type'] ?? null, $allowedEntities, true)
-                    ? $item['entity_type']
-                    : Lead::ENTITY_BUSINESS;
-
-                $meta = is_array($item['meta'] ?? null) ? $item['meta'] : [];
-                $phoneRaw = $item['phone_raw'] ?? null;
-                $category = $item['category']
-                    ?? ($meta['niche'] ?? $meta['role_or_type'] ?? null);
-                $rawWebsite = $item['website']
-                    ?? ($meta['contact_url'] ?? $meta['source_url'] ?? null);
-                $website = is_string($rawWebsite) && trim($rawWebsite) !== ''
-                    ? mb_substr(trim($rawWebsite), 0, 512)
-                    : null;
-
-                Lead::updateOrCreate(
-                    [
-                        'user_id' => $user->id,
-                        'place_id' => $placeId,
-                    ],
-                    [
-                        'campaign_id' => $campaign->id,
-                        'source_type' => $sourceType,
-                        'entity_type' => $entityType,
-                        'name' => trim((string) $item['name']),
-                        'category' => $category,
-                        'phone_raw' => $phoneRaw,
-                        'phone_wa' => PhoneNormalizer::normalize($phoneRaw),
-                        'website' => $website,
-                        'notes' => $item['notes'] ?? null,
-                        'meta' => $meta,
-                        'scraped_at' => now(),
-                    ]
-                );
-
-                $saved[] = $placeId;
-            }
-
-            if ($campaign->getRawOriginal('schema') === null) {
-                $campaign->forceFill([
-                    'schema' => $this->buildCampaignSchema($validated['items']),
-                ])->save();
-            }
-        });
+        $summary = $persistence->saveCandidates($user, $campaign, $validated['items']);
 
         return response()->json([
             'ok' => true,
-            'saved' => array_values(array_unique($saved)),
-            'count' => count(array_unique($saved)),
-            'campaign_id' => $campaign->id,
-            'campaign_leads_count' => $campaign->leads()->count(),
-            'campaign_schema' => $campaign->fresh()->resolvedSchema(),
+            ...$summary,
         ]);
     }
 
     /**
-     * Build a campaign display schema from the most relevant meta fields
-     * present in the saved candidates (max 4 columns).
-     *
-     * @param  array<int, array<string, mixed>>  $items
-     * @return array<int, array{key: string, label: string, type: string}>
+     * Prepare a dynamic, contact-oriented Google Search query via Gemini AI
+     * (fast 4s timeout + graceful universal fallback when AI is busy/unconfigured).
      */
-    private function buildCampaignSchema(array $items): array
+    public function prepareGoogleQuery(Request $request, DiscoverSuggestionService $suggestionService): JsonResponse
     {
-        $catalog = [
-            'platform' => ['label' => 'Platform', 'type' => 'badge'],
-            'handle' => ['label' => 'Handle', 'type' => 'text'],
-            'followers_est' => ['label' => 'Followers', 'type' => 'text'],
-            'niche' => ['label' => 'Niche', 'type' => 'badge'],
-            'ai_score' => ['label' => 'AI Score', 'type' => 'number'],
-            'role_or_type' => ['label' => 'Role', 'type' => 'badge'],
-            'company_or_org' => ['label' => 'Organization', 'type' => 'text'],
-            'email' => ['label' => 'Email', 'type' => 'text'],
-            'contact_url' => ['label' => 'Contact Link', 'type' => 'url'],
-            'source_url' => ['label' => 'Source', 'type' => 'url'],
-        ];
+        $validated = $request->validate([
+            'prompt' => ['required', 'string', 'max:1000'],
+        ]);
 
-        $entityTypes = collect($items)
-            ->pluck('entity_type')
-            ->filter(fn ($type) => is_string($type) && $type !== '')
-            ->unique()
-            ->values()
-            ->all();
+        $prompt = trim($validated['prompt']);
+        $user = $request->user();
+        $suggestionService->recordSearch($user, $prompt, 'google_search');
 
-        $priorityFields = [];
+        $service = new AiDiscoveryService($user);
+        $result = $service->composeGoogleSearchQuery($prompt);
 
-        foreach ($entityTypes as $entityType) {
-            $priorityFields = array_merge($priorityFields, match ($entityType) {
-                Lead::ENTITY_CREATOR => ['platform', 'handle', 'followers_est', 'niche', 'email', 'source_url', 'ai_score'],
-                'person' => ['role_or_type', 'company_or_org', 'email', 'source_url', 'platform', 'ai_score'],
-                Lead::ENTITY_ORGANIZATION => ['role_or_type', 'company_or_org', 'email', 'source_url', 'platform', 'ai_score'],
-                default => ['platform', 'handle', 'niche', 'followers_est', 'email', 'source_url', 'ai_score'],
-            });
-        }
-
-        $priorityFields = array_values(array_unique(array_merge(
-            $priorityFields,
-            ['platform', 'handle', 'niche', 'followers_est', 'role_or_type', 'company_or_org', 'email', 'contact_url', 'source_url', 'ai_score']
-        )));
-
-        $metas = collect($items)->map(
-            fn ($item) => is_array($item['meta'] ?? null) ? $item['meta'] : []
-        );
-
-        $schema = [];
-
-        foreach ($priorityFields as $key) {
-            if (! isset($catalog[$key])) {
-                continue;
-            }
-
-            $hasValue = $metas->contains(function (array $meta) use ($key): bool {
-                $value = $meta[$key] ?? null;
-
-                return $value !== null
-                    && $value !== ''
-                    && ! (is_string($value) && in_array(strtolower(trim($value)), ['null', 'undefined', 'tidak diketahui', 'unknown'], true));
-            });
-
-            if (! $hasValue) {
-                continue;
-            }
-
-            $schema[] = [
-                'key' => $key,
-                'label' => $catalog[$key]['label'],
-                'type' => $catalog[$key]['type'],
-            ];
-
-            if (count($schema) >= 4) {
-                break;
-            }
-        }
-
-        return $schema !== [] ? $schema : Campaign::DEFAULT_SCHEMA;
+        return response()->json([
+            'ok' => true,
+            ...$result,
+            'suggestions' => $suggestionService->suggestionsFor($user),
+        ]);
     }
 }

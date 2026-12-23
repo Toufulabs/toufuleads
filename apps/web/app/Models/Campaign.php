@@ -39,6 +39,9 @@ class Campaign extends Model
         'name',
         'keyword',
         'location',
+        'offer_niche',
+        'offer_context',
+        'default_wa_template_id',
         'mode',
         'status',
         'schema',
@@ -82,7 +85,7 @@ class Campaign extends Model
             $label = isset($column['label']) ? trim((string) $column['label']) : '';
             $type = isset($column['type']) ? trim((string) $column['type']) : 'text';
 
-            if ($key === '' || $label === '') {
+            if ($key === '' || $label === '' || $key === 'company_or_org') {
                 continue;
             }
 
@@ -114,5 +117,13 @@ class Campaign extends Model
     public function leads(): HasMany
     {
         return $this->hasMany(Lead::class);
+    }
+
+    /**
+     * Default WhatsApp outreach template locked to this database.
+     */
+    public function defaultWaTemplate(): BelongsTo
+    {
+        return $this->belongsTo(WaTemplate::class, 'default_wa_template_id');
     }
 }

@@ -9,6 +9,7 @@ use App\Http\Controllers\Web\DiscoverController;
 use App\Http\Controllers\Web\ExtensionController;
 use App\Http\Controllers\Web\ExtensionTokenController;
 use App\Http\Controllers\Web\LeadController;
+use App\Http\Controllers\Web\OnboardingController;
 use App\Http\Controllers\Web\WaTemplateController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -19,10 +20,10 @@ Route::get('/', function () {
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
-    Route::post('/login', [AuthenticatedSessionController::class, 'store']);
+    Route::post('/login', [AuthenticatedSessionController::class, 'store'])->middleware('throttle:15,1');
 
     Route::get('/register', [RegisteredUserController::class, 'create'])->name('register');
-    Route::post('/register', [RegisteredUserController::class, 'store']);
+    Route::post('/register', [RegisteredUserController::class, 'store'])->middleware('throttle:15,1');
 });
 
 Route::middleware('auth')->group(function () {
@@ -36,16 +37,25 @@ Route::middleware('auth')->group(function () {
     Route::get('/extension', [ExtensionController::class, 'index'])->name('extension.index');
 
     Route::post('/leads/reorder', [LeadController::class, 'reorder'])->name('leads.reorder');
-    Route::patch('/leads/{lead}', [LeadController::class, 'update'])->name('leads.update');
-    Route::delete('/leads/{lead}', [LeadController::class, 'destroy'])->name('leads.destroy');
+    Route::post('/leads/enrich', [LeadController::class, 'enrich'])->name('leads.enrich');
+    Route::post('/leads/ai-clean', [LeadController::class, 'aiClean'])->name('leads.ai-clean');
+    Route::post('/leads/{lead}/generate-pitch', [LeadController::class, 'generatePitch'])->whereNumber('lead')->name('leads.generate-pitch');
+    Route::patch('/leads/{lead}', [LeadController::class, 'update'])->whereNumber('lead')->name('leads.update');
+    Route::delete('/leads/{lead}', [LeadController::class, 'destroy'])->whereNumber('lead')->name('leads.destroy');
     Route::post('/leads/bulk-destroy', [LeadController::class, 'bulkDestroy'])->name('leads.bulk-destroy');
 
     Route::get('/campaigns', [CampaignController::class, 'index'])->name('campaigns.index');
     Route::post('/campaigns', [CampaignController::class, 'store'])->name('campaigns.store');
-    Route::patch('/campaigns/{campaign}', [CampaignController::class, 'update'])->name('campaigns.update');
-    Route::delete('/campaigns/{campaign}', [CampaignController::class, 'destroy'])->name('campaigns.destroy');
+    Route::post('/campaigns/{campaign}/generate-template', [CampaignController::class, 'generateTemplate'])->whereNumber('campaign')->name('campaigns.generate-template');
+    Route::patch('/campaigns/{campaign}', [CampaignController::class, 'update'])->whereNumber('campaign')->name('campaigns.update');
+    Route::delete('/campaigns/{campaign}', [CampaignController::class, 'destroy'])->whereNumber('campaign')->name('campaigns.destroy');
+
+    Route::get('/onboarding', [OnboardingController::class, 'show'])->name('onboarding');
+    Route::post('/onboarding', [OnboardingController::class, 'store'])->name('onboarding.store');
+    Route::post('/onboarding/skip', [OnboardingController::class, 'skip'])->name('onboarding.skip');
 
     Route::get('/discover', [DiscoverController::class, 'index'])->name('discover');
+    Route::post('/discover/prepare-google-query', [DiscoverController::class, 'prepareGoogleQuery'])->name('discover.prepare-google-query');
     Route::post('/discover/search', [DiscoverController::class, 'search'])->name('discover.search');
     Route::post('/discover/save', [DiscoverController::class, 'save'])->name('discover.save');
 
@@ -54,6 +64,10 @@ Route::middleware('auth')->group(function () {
     Route::post('/settings/ai/test', [AiSettingsController::class, 'test'])->name('settings.ai.test');
 
     Route::post('/wa-templates', [WaTemplateController::class, 'store'])->name('wa-templates.store');
-    Route::patch('/wa-templates/{waTemplate}', [WaTemplateController::class, 'update'])->name('wa-templates.update');
-    Route::delete('/wa-templates/{waTemplate}', [WaTemplateController::class, 'destroy'])->name('wa-templates.destroy');
+    Route::patch('/wa-templates/{waTemplate}', [WaTemplateController::class, 'update'])->whereNumber('waTemplate')->name('wa-templates.update');
+    Route::delete('/wa-templates/{waTemplate}', [WaTemplateController::class, 'destroy'])->whereNumber('waTemplate')->name('wa-templates.destroy');
+});
+
+Route::fallback(function () {
+    abort(404);
 });

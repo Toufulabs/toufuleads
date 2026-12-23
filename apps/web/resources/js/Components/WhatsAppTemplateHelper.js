@@ -1,5 +1,5 @@
 export const DEFAULT_WA_TEMPLATE =
-    'Halo {name}, perkenalkan saya dari tim kemitraan kami. Kami melihat bisnis {category} Anda di Google Maps memiliki reputasi sangat baik. Apakah berkenan kami kirimkan info kerjasama singkat?';
+    'Halo {name}, izin perkenalan singkat. Saya lihat profil {category} Anda di {location} sangat potensial. Boleh saya kirimkan info singkat kerja sama yang mungkin relevan?';
 
 export const WA_TEMPLATE_STORAGE_KEY = 'toufuleads_wa_template';
 
@@ -20,11 +20,26 @@ export function saveWaTemplate(template) {
     }
 }
 
-export function resolveActiveTemplate(waTemplates = [], selectedTemplateId = null) {
+export function resolveActiveTemplate(
+    waTemplates = [],
+    selectedTemplateId = null,
+    lead = null,
+    activeCampaign = null,
+) {
     if (Array.isArray(waTemplates) && waTemplates.length > 0) {
         if (selectedTemplateId) {
             const found = waTemplates.find((t) => t.id === selectedTemplateId);
             if (found) return found;
+        }
+        const leadCampaignTplId = lead?.campaign?.default_wa_template_id;
+        if (leadCampaignTplId) {
+            const leadMatch = waTemplates.find((t) => t.id === leadCampaignTplId);
+            if (leadMatch) return leadMatch;
+        }
+        const campaignTplId = activeCampaign?.default_wa_template_id;
+        if (campaignTplId) {
+            const campaignMatch = waTemplates.find((t) => t.id === campaignTplId);
+            if (campaignMatch) return campaignMatch;
         }
         return waTemplates.find((t) => t.is_default) || waTemplates[0];
     }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
-import { Check, Plus, Star, Trash2 } from 'lucide-react';
+import { Check, Lock, Plus, Star, Trash2 } from 'lucide-react';
 import { LiquidGlassButton } from './LiquidGlassButton';
 import { DEFAULT_WA_TEMPLATE, formatWaMessage } from './WhatsAppTemplateHelper';
 import useAnimatedPresence from '../hooks/useAnimatedPresence';
@@ -9,6 +9,7 @@ import { useLocale } from '../i18n/LocaleContext';
 export default function WaTemplateManager({
     waTemplates = [],
     selectedTemplateId,
+    activeCampaign = null,
     onSelectTemplate,
     previewLead,
 }) {
@@ -26,6 +27,9 @@ export default function WaTemplateManager({
 
     const activeTemplate =
         waTemplates.find((tpl) => tpl.id === selectedTemplateId) ||
+        (activeCampaign?.default_wa_template_id
+            ? waTemplates.find((tpl) => tpl.id === activeCampaign.default_wa_template_id)
+            : null) ||
         waTemplates.find((tpl) => tpl.is_default) ||
         waTemplates[0] ||
         null;
@@ -100,6 +104,15 @@ export default function WaTemplateManager({
         router.patch(
             `/wa-templates/${activeTemplate.id}`,
             { is_default: true },
+            { preserveScroll: true, preserveState: true },
+        );
+    };
+
+    const handleLockToDatabase = () => {
+        if (!activeCampaign?.id || !activeTemplate?.id) return;
+        router.patch(
+            `/campaigns/${activeCampaign.id}`,
+            { default_wa_template_id: activeTemplate.id },
             { preserveScroll: true, preserveState: true },
         );
     };
@@ -191,7 +204,7 @@ export default function WaTemplateManager({
                             onChange={(e) => setNameDraft(e.target.value)}
                             placeholder={t.templates.namePlaceholder}
                             required
-                            className="w-full rounded-xl border border-black/[0.08] bg-[#F8F8F8] px-3 py-1.5 text-xs font-medium text-[#191919] placeholder:text-[#9A9A9A] focus:border-black/25 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:placeholder:text-[#71717A] dark:focus:border-white/25 dark:focus:bg-[#1E1F23]"
+                            className="w-full rounded-xl border border-black/[0.08] bg-[#F8F8F8] px-3 py-1.5 text-base sm:text-xs font-medium text-[#191919] placeholder:text-[#9A9A9A] focus:border-black/25 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:placeholder:text-[#71717A] dark:focus:border-white/25 dark:focus:bg-[#1E1F23]"
                         />
 
                         <div>
@@ -209,7 +222,7 @@ export default function WaTemplateManager({
                                 onChange={(e) => setBodyDraft(e.target.value)}
                                 placeholder={t.templates.messagePlaceholder}
                                 required
-                                className="w-full rounded-2xl border border-black/[0.08] bg-[#F8F8F8] p-3 text-xs leading-relaxed text-[#191919] focus:border-black/25 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:focus:border-white/25 dark:focus:bg-[#1E1F23]"
+                                className="w-full rounded-2xl border border-black/[0.08] bg-[#F8F8F8] p-3 text-base sm:text-xs leading-relaxed text-[#191919] focus:border-black/25 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:focus:border-white/25 dark:focus:bg-[#1E1F23]"
                             />
                         </div>
 
@@ -218,7 +231,7 @@ export default function WaTemplateManager({
                         </div>
 
                         <div className="flex items-center justify-between gap-2 pt-1">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                                 {!creatingNew && activeTemplate && !activeTemplate.is_default && (
                                     <button
                                         type="button"
@@ -226,6 +239,24 @@ export default function WaTemplateManager({
                                         className="text-[11px] text-[#6B6B66] hover:text-[#191919] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F2] cursor-pointer"
                                     >
                                         {t.templates.setDefault}
+                                    </button>
+                                )}
+                                {!creatingNew && activeTemplate && activeCampaign && (
+                                    <button
+                                        type="button"
+                                        onClick={handleLockToDatabase}
+                                        className={`inline-flex items-center gap-1 text-[11px] transition-colors cursor-pointer ${
+                                            activeCampaign.default_wa_template_id === activeTemplate.id
+                                                ? 'font-medium text-emerald-700 dark:text-emerald-400'
+                                                : 'text-[#6B6B66] hover:text-[#191919] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F2]'
+                                        }`}
+                                    >
+                                        <Lock className="h-2.5 w-2.5" />
+                                        <span>
+                                            {activeCampaign.default_wa_template_id === activeTemplate.id
+                                                ? t.templates.lockedToDatabase
+                                                : t.templates.lockToDatabase}
+                                        </span>
                                     </button>
                                 )}
                                 {!creatingNew && activeTemplate && waTemplates.length > 1 && (

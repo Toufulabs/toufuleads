@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { Head } from '@inertiajs/react';
-import { Check, Copy, Download, Loader2, PlugZap, Unplug } from 'lucide-react';
+import { Check, Copy, Download, Laptop, Loader2, PlugZap, Unplug } from 'lucide-react';
 import AppLayout from '../../Layouts/AppLayout';
 import { LiquidGlassLink } from '../../Components/LiquidGlassButton';
 import useExtensionSync from '../../hooks/useExtensionSync';
+import useMobileDevice from '../../hooks/useMobileDevice';
 import { useLocale } from '../../i18n/LocaleContext';
 
 export default function ExtensionIndex({ extensionVersion = '0.1.1' }) {
     const { t } = useLocale();
+    const isMobileDevice = useMobileDevice();
     const [copiedUrl, setCopiedUrl] = useState(false);
 
     const {
@@ -50,6 +52,22 @@ export default function ExtensionIndex({ extensionVersion = '0.1.1' }) {
             </header>
 
             <div className="mt-6 space-y-5">
+                {isMobileDevice && (
+                    <section className="flex items-start gap-3.5 rounded-[24px] border border-amber-200/80 bg-amber-50/60 px-5 py-4 dark:border-amber-500/25 dark:bg-amber-950/35">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-amber-200 bg-white text-amber-700 dark:border-amber-500/30 dark:bg-[#1A1B1E] dark:text-amber-300">
+                            <Laptop className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0">
+                            <h2 className="text-sm font-medium text-[#191919] dark:text-[#F4F4F2]">
+                                {t.extension.mobileNoticeTitle}
+                            </h2>
+                            <p className="mt-1 text-xs leading-relaxed text-[#6B6B66] dark:text-[#A1A1AA]">
+                                {t.extension.mobileNoticeDesc}
+                            </p>
+                        </div>
+                    </section>
+                )}
+
                 {/* Connection Card */}
                 <section className="rounded-[24px] sm:rounded-[28px] border border-black/[0.06] bg-white p-6 shadow-[0_12px_40px_rgba(0,0,0,0.035)] dark:border-white/[0.08] dark:bg-[#161719]">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -82,17 +100,19 @@ export default function ExtensionIndex({ extensionVersion = '0.1.1' }) {
                                 value={extensionId}
                                 onChange={(e) => handleExtensionIdChange(e.target.value)}
                                 placeholder="e.g. abcdefghijklmnopqrstuvwxyzabcdef"
-                                className="w-full rounded-2xl border border-black/[0.08] bg-[#F8F8F8] px-4 py-2.5 font-mono text-xs text-[#191919] placeholder:text-[#8D8D8D] focus:border-black/25 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:placeholder:text-[#71717A] dark:focus:border-white/25 dark:focus:bg-[#1E1F23]"
+                                className="w-full rounded-2xl border border-black/[0.08] bg-[#F8F8F8] px-4 py-2.5 font-mono text-base sm:text-xs text-[#191919] placeholder:text-[#8D8D8D] focus:border-black/25 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:placeholder:text-[#71717A] dark:focus:border-white/25 dark:focus:bg-[#1E1F23]"
                             />
                         </div>
 
                         <div className="flex items-center gap-2">
                             <button
                                 type="submit"
-                                disabled={syncing}
-                                className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[#191919] px-5 text-xs font-medium text-white shadow-[0_8px_20px_rgba(0,0,0,0.14)] transition-all hover:bg-[#262626] dark:bg-[#F4F4F2] dark:text-[#111214] dark:hover:bg-white disabled:opacity-50 cursor-pointer"
+                                disabled={syncing || isMobileDevice}
+                                className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[#191919] px-5 text-xs font-medium text-white shadow-[0_8px_20px_rgba(0,0,0,0.14)] transition-all hover:bg-[#262626] dark:bg-[#F4F4F2] dark:text-[#111214] dark:hover:bg-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                             >
-                                {syncing ? (
+                                {isMobileDevice ? (
+                                    <Laptop className="h-3.5 w-3.5" />
+                                ) : syncing ? (
                                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                 ) : connected ? (
                                     <Check className="h-3.5 w-3.5 text-emerald-500" />
@@ -100,7 +120,11 @@ export default function ExtensionIndex({ extensionVersion = '0.1.1' }) {
                                     <PlugZap className="h-3.5 w-3.5" />
                                 )}
                                 <span>
-                                    {syncing ? t.extension.syncingBtn : t.extension.connectBtn}
+                                    {isMobileDevice
+                                        ? t.discover.desktopOnlyCta
+                                        : syncing
+                                          ? t.extension.syncingBtn
+                                          : t.extension.connectBtn}
                                 </span>
                             </button>
 

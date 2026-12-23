@@ -112,12 +112,18 @@
 
     function savePrefs() {
         try {
-            chrome.storage?.local?.set({
-                [PREFS_STORAGE_KEY]: {
-                    selectedCampaignId: state.selectedCampaignId,
-                    filters: state.filters,
-                    position: state.position,
-                },
+            chrome.storage?.local?.get([PREFS_STORAGE_KEY], (res) => {
+                const prev = res?.[PREFS_STORAGE_KEY] && typeof res[PREFS_STORAGE_KEY] === 'object'
+                    ? res[PREFS_STORAGE_KEY]
+                    : {};
+                chrome.storage?.local?.set({
+                    [PREFS_STORAGE_KEY]: {
+                        ...prev,
+                        selectedCampaignId: state.selectedCampaignId,
+                        filters: state.filters,
+                        position: state.position,
+                    },
+                });
             });
         } catch {
             // Ignore storage issues

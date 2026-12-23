@@ -502,9 +502,8 @@ export default function AppLayout({ children }) {
                     </Link>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                <div className="flex shrink-0 items-center gap-2">
                     <ThemeSwitch compact />
-                    <LanguageSwitch compact />
                     <button
                         type="button"
                         onClick={() => router.get('/discover')}

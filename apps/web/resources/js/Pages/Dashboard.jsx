@@ -8,11 +8,14 @@ import {
     Download,
     ExternalLink,
     Globe,
+    Loader2,
     MessageCircle,
     Search,
     SlidersHorizontal,
+    Sparkles,
     Star,
     Trash2,
+    Wand2,
     X,
 } from 'lucide-react';
 import AppLayout from '../Layouts/AppLayout';
@@ -21,11 +24,12 @@ import FocusQueueWorkspace from '../Components/FocusQueueWorkspace';
 import LeadDrawer, { LeadInspectorPanel } from '../Components/LeadDrawer';
 import { LiquidGlassButton } from '../Components/LiquidGlassButton';
 import PipelineBoard from '../Components/PipelineBoard';
+import QuickWaComposerModal from '../Components/QuickWaComposerModal';
 import StagePill from '../Components/StagePill';
 import WaTemplateManager from '../Components/WaTemplateManager';
 import useAnimatedPresence from '../hooks/useAnimatedPresence';
-import { buildWhatsAppUrl, resolveActiveTemplate } from '../Components/WhatsAppTemplateHelper';
 import { useLocale } from '../i18n/LocaleContext';
+import { normalizeExternalUrl } from '../utils/url';
 
 const DEFAULT_CAMPAIGN_SCHEMA = [
     { key: 'category', label: 'Category', type: 'badge' },
@@ -54,17 +58,6 @@ function getSchemaValue(lead, key) {
     return legacyValue !== null && legacyValue !== undefined && legacyValue !== ''
         ? legacyValue
         : null;
-}
-
-function normalizeExternalUrl(value) {
-    if (value === null || value === undefined) return null;
-
-    const text = String(value).trim();
-    if (text === '') return null;
-    if (/^https?:\/\//i.test(text)) return text;
-    if (/^[\w.-]+\.[a-z]{2,}(?:\/.*)?$/i.test(text)) return `https://${text}`;
-
-    return null;
 }
 
 function prettyUrl(value) {
@@ -110,8 +103,23 @@ function ContactValue({ lead }) {
         );
     }
 
-    if (lead.website) {
-        const href = normalizeExternalUrl(lead.website);
+    const contactUrl =
+        typeof lead.meta?.contact_url === 'string'
+            ? lead.meta.contact_url.trim()
+            : '';
+    const sourceUrl =
+        typeof lead.meta?.source_url === 'string'
+            ? lead.meta.source_url.trim()
+            : '';
+    const distinctWebsite =
+        lead.website &&
+        lead.website.trim() !== sourceUrl &&
+        lead.website.trim() !== (lead.google_maps_url || '').trim()
+            ? lead.website
+            : contactUrl || null;
+
+    if (distinctWebsite) {
+        const href = normalizeExternalUrl(distinctWebsite);
 
         if (href) {
             return (
@@ -122,7 +130,7 @@ function ContactValue({ lead }) {
                     onClick={(e) => e.stopPropagation()}
                     className="block truncate text-[11.5px] text-[#8D8D8D] underline decoration-black/10 underline-offset-2 hover:text-[#191919] dark:text-[#8E8E93] dark:decoration-white/15 dark:hover:text-[#F4F4F2]"
                 >
-                    {prettyUrl(lead.website)}
+                    {prettyUrl(distinctWebsite)}
                 </a>
             );
         }
@@ -243,9 +251,14 @@ export default function Dashboard({
     const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
     const [copiedId, setCopiedId] = useState(null);
     const [selectedIds, setSelectedIds] = useState([]);
+    const [lastCheckedId, setLastCheckedId] = useState(null);
     const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+    const [enrichingBulk, setEnrichingBulk] = useState(false);
+    const [cleaningBulk, setCleaningBulk] = useState(false);
+    const [enrichFeedback, setEnrichFeedback] = useState(null);
     const [filtersOpen, setFiltersOpen] = useState(false);
     const [exportModalOpen, setExportModalOpen] = useState(false);
+    const [quickWaLead, setQuickWaLead] = useState(null);
     const { mounted: filtersMounted, closing: filtersClosing } = useAnimatedPresence(
         filtersOpen,
         150,
@@ -290,11 +303,7 @@ export default function Dashboard({
         [t],
     );
 
-    const defaultTpl = useMemo(
-        () => waTemplates.find((tpl) => tpl.is_default) || waTemplates[0] || null,
-        [waTemplates],
-    );
-    const [selectedTemplateId, setSelectedTemplateId] = useState(defaultTpl?.id ?? null);
+    const [selectedTemplateId, setSelectedTemplateId] = useState(null);
 
     const filtersMenuRef = useRef(null);
     const stageBtnRefs = useRef([]);
@@ -314,12 +323,18 @@ export default function Dashboard({
         [campaigns, filters.campaign_id],
     );
 
+    useEffect(() => {
+        setSelectedTemplateId(activeCampaign?.default_wa_template_id ?? null);
+    }, [activeCampaign?.id, activeCampaign?.default_wa_template_id]);
+
     const campaignSchema = useMemo(() => {
         if (!isCampaignView) return [];
 
-        const schema = activeCampaign?.schema;
+        const schema = Array.isArray(activeCampaign?.schema)
+            ? activeCampaign.schema.filter((col) => col?.key && col.key !== 'company_or_org')
+            : [];
 
-        return Array.isArray(schema) && schema.length > 0
+        return schema.length > 0
             ? schema.slice(0, 4)
             : DEFAULT_CAMPAIGN_SCHEMA;
     }, [activeCampaign, isCampaignView]);
@@ -342,17 +357,6 @@ export default function Dashboard({
     const currentWebsiteFilter =
         filters.website_filter || (filters.no_website ? 'no_real' : 'all');
     const currentSort = filters.sort || 'newest';
-
-    useEffect(() => {
-        if (!selectedTemplateId && defaultTpl?.id) {
-            setSelectedTemplateId(defaultTpl.id);
-        }
-    }, [defaultTpl?.id, selectedTemplateId]);
-
-    const activeTemplate = useMemo(
-        () => resolveActiveTemplate(waTemplates, selectedTemplateId),
-        [waTemplates, selectedTemplateId],
-    );
 
     const [localPipelineLeads, setLocalPipelineLeads] = useState(pipelineLeads);
 
@@ -402,6 +406,29 @@ export default function Dashboard({
     }, [renderedInspectorLead, desktopInspectorLead]);
 
     const inspectorOpen = inspectorVisible;
+
+    useEffect(() => {
+        return () => {
+            if (searchTimeoutRef.current) {
+                clearTimeout(searchTimeoutRef.current);
+            }
+        };
+    }, []);
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || isPipelineView) return undefined;
+        const mql = window.matchMedia('(min-width: 1280px)');
+        const handleBreakpoint = (event) => {
+            if (event.matches) {
+                setMobileDrawerOpen(false);
+            }
+        };
+        if (mql.matches && mobileDrawerOpen) {
+            setMobileDrawerOpen(false);
+        }
+        mql.addEventListener?.('change', handleBreakpoint);
+        return () => mql.removeEventListener?.('change', handleBreakpoint);
+    }, [isPipelineView, mobileDrawerOpen]);
 
     useEffect(() => {
         if (!desktopInspectorLead || mobileDrawerOpen || exportModalOpen) return undefined;
@@ -612,16 +639,36 @@ export default function Dashboard({
         setConfirmBulkDelete(false);
         if (allVisibleSelected) {
             setSelectedIds([]);
+            setLastCheckedId(null);
             return;
         }
         setSelectedIds(visibleIds);
+        setLastCheckedId(visibleIds[visibleIds.length - 1] ?? null);
     };
 
-    const handleToggleOne = (leadId) => {
+    const handleToggleOne = (leadId, event = null) => {
         setConfirmBulkDelete(false);
-        setSelectedIds((prev) =>
-            prev.includes(leadId) ? prev.filter((id) => id !== leadId) : [...prev, leadId],
-        );
+        const anchorId = lastCheckedId ?? (event?.shiftKey ? selectedLeadId : null);
+
+        if (event?.shiftKey && anchorId !== null) {
+            const startIdx = visibleIds.indexOf(anchorId);
+            const endIdx = visibleIds.indexOf(leadId);
+
+            if (startIdx !== -1 && endIdx !== -1) {
+                const rangeIds = visibleIds.slice(
+                    Math.min(startIdx, endIdx),
+                    Math.max(startIdx, endIdx) + 1,
+                );
+                setSelectedIds((prev) => Array.from(new Set([...prev, ...rangeIds])));
+                setLastCheckedId(leadId);
+                return;
+            }
+        }
+
+        const exists = selectedIds.includes(leadId);
+        const next = exists ? selectedIds.filter((id) => id !== leadId) : [...selectedIds, leadId];
+        setSelectedIds(next);
+        setLastCheckedId(next.length === 0 ? null : leadId);
     };
 
     const handleCardClick = (leadId) => {
@@ -655,6 +702,75 @@ export default function Dashboard({
         );
     };
 
+    const handleBulkEnrich = async () => {
+        if (selectedIds.length === 0 || enrichingBulk || cleaningBulk) return;
+        const targetIds = selectedIds.slice(0, 10);
+        setEnrichingBulk(true);
+        setEnrichFeedback(null);
+        setConfirmBulkDelete(false);
+
+        try {
+            const { data } = await window.axios.post('/leads/enrich', { ids: targetIds });
+            const foundCount = Number(data?.found_count ?? 0);
+            const processed = Number(data?.processed ?? targetIds.length);
+            setEnrichFeedback({
+                tone: foundCount > 0 ? 'success' : 'neutral',
+                message:
+                    foundCount > 0
+                        ? `${foundCount}/${processed} ${t.dashboard.enrichFoundSuffix}`
+                        : t.dashboard.enrichNone,
+            });
+            router.reload({
+                only: ['leads', 'workspace'],
+                preserveState: true,
+                preserveScroll: true,
+            });
+        } catch (error) {
+            setEnrichFeedback({
+                tone: 'error',
+                message: error?.response?.data?.message || t.dashboard.enrichError,
+            });
+        } finally {
+            setEnrichingBulk(false);
+        }
+    };
+
+    const handleBulkAiClean = async () => {
+        if (selectedIds.length === 0 || cleaningBulk || enrichingBulk) return;
+        const targetIds = selectedIds.slice(0, 10);
+        setCleaningBulk(true);
+        setEnrichFeedback(null);
+        setConfirmBulkDelete(false);
+
+        try {
+            const { data } = await window.axios.post('/leads/ai-clean', {
+                ids: targetIds,
+                keyword: activeCampaign?.keyword || filters.search || null,
+            });
+            const updatedCount = Number(data?.updated_count ?? 0);
+            const processed = Number(data?.processed ?? targetIds.length);
+            setEnrichFeedback({
+                tone: updatedCount > 0 ? 'success' : 'neutral',
+                message:
+                    updatedCount > 0
+                        ? `${updatedCount}/${processed} ${t.dashboard.aiCleanSuffix}`
+                        : t.dashboard.aiCleanNone,
+            });
+            router.reload({
+                only: ['leads', 'workspace'],
+                preserveState: true,
+                preserveScroll: true,
+            });
+        } catch (error) {
+            setEnrichFeedback({
+                tone: 'error',
+                message: error?.response?.data?.message || t.dashboard.aiCleanError,
+            });
+        } finally {
+            setCleaningBulk(false);
+        }
+    };
+
     const previewLead =
         desktopInspectorLead ||
         queueLeads[0] ||
@@ -674,7 +790,7 @@ export default function Dashboard({
                     {workspaceHeading}
                 </h1>
 
-                <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+                <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end sm:gap-2.5">
                     <div className="inline-flex items-center rounded-full border border-black/[0.06] bg-white/80 p-1 backdrop-blur-sm dark:border-white/[0.09] dark:bg-[#161719]/90">
                         <button
                             type="button"
@@ -714,6 +830,7 @@ export default function Dashboard({
                     <WaTemplateManager
                         waTemplates={waTemplates}
                         selectedTemplateId={selectedTemplateId}
+                        activeCampaign={activeCampaign}
                         onSelectTemplate={setSelectedTemplateId}
                         previewLead={previewLead}
                     />
@@ -723,7 +840,7 @@ export default function Dashboard({
                         size="compact"
                         onClick={() => setExportModalOpen(true)}
                     >
-                        <Download className="h-3.5 w-3.5 text-[#5B5B5B]" />
+                        <Download className="h-3.5 w-3.5 text-[#5B5B5B] dark:text-[#A1A1AA]" />
                         <span>{t.dashboard.exportCsv}</span>
                     </LiquidGlassButton>
                 </div>
@@ -738,7 +855,7 @@ export default function Dashboard({
                         value={search}
                         onChange={(e) => handleSearchChange(e.target.value)}
                         placeholder={t.dashboard.searchPlaceholder}
-                        className="w-full rounded-full bg-transparent pl-9 pr-8 py-1.5 text-xs sm:text-[13px] text-[#191919] placeholder:text-[#9A9A9A] focus:outline-none dark:text-[#F4F4F2] dark:placeholder:text-[#71717A]"
+                        className="w-full rounded-full bg-transparent pl-9 pr-8 py-1.5 text-base sm:text-[13px] text-[#191919] placeholder:text-[#9A9A9A] focus:outline-none dark:text-[#F4F4F2] dark:placeholder:text-[#71717A]"
                     />
                     {search && (
                         <button
@@ -754,7 +871,7 @@ export default function Dashboard({
                 {!isPipelineView && !isQueueView && (
                     <>
                         <span className="hidden sm:block h-4 w-px bg-black/[0.07] dark:bg-white/[0.1]" />
-                        <div className="relative inline-flex items-center gap-0.5">
+                        <div className="relative inline-flex max-w-full min-w-0 items-center gap-0.5 overflow-x-auto wabi-scroll-hidden">
                             {stagePill.ready && (
                                 <span
                                     aria-hidden="true"
@@ -915,6 +1032,7 @@ export default function Dashboard({
                     queueLeads={queueLeads}
                     waTemplates={waTemplates}
                     selectedTemplateId={selectedTemplateId}
+                    activeCampaign={activeCampaign}
                     onSelectTemplate={setSelectedTemplateId}
                     onStageChange={handleStageChange}
                 />
@@ -946,7 +1064,41 @@ export default function Dashboard({
                                         ? t.dashboard.deselectPage
                                         : t.dashboard.selectPage}
                                 </button>
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={handleBulkEnrich}
+                                        disabled={enrichingBulk || cleaningBulk}
+                                        className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-3 py-1 text-xs font-medium text-[#191919] shadow-[0_2px_8px_rgba(0,0,0,0.03)] transition-colors hover:bg-black/[0.03] dark:border-white/[0.1] dark:bg-[#1E1F23] dark:text-[#F4F4F2] dark:hover:bg-white/[0.08] disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
+                                    >
+                                        {enrichingBulk ? (
+                                            <Loader2 className="h-3 w-3 animate-spin" />
+                                        ) : (
+                                            <Sparkles className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                                        )}
+                                        <span>
+                                            {enrichingBulk
+                                                ? t.dashboard.enriching
+                                                : `${t.dashboard.enrichSelected} (${Math.min(selectedIds.length, 10)})`}
+                                        </span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={handleBulkAiClean}
+                                        disabled={cleaningBulk || enrichingBulk}
+                                        className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-3 py-1 text-xs font-medium text-[#191919] shadow-[0_2px_8px_rgba(0,0,0,0.03)] transition-colors hover:bg-black/[0.03] dark:border-white/[0.1] dark:bg-[#1E1F23] dark:text-[#F4F4F2] dark:hover:bg-white/[0.08] disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
+                                    >
+                                        {cleaningBulk ? (
+                                            <Loader2 className="h-3 w-3 animate-spin" />
+                                        ) : (
+                                            <Wand2 className="h-3 w-3 text-[#6B6B66] dark:text-[#A1A1AA]" />
+                                        )}
+                                        <span>
+                                            {cleaningBulk
+                                                ? t.dashboard.aiCleaning
+                                                : `${t.dashboard.aiCleanSelected} (${Math.min(selectedIds.length, 10)})`}
+                                        </span>
+                                    </button>
                                     <button
                                         type="button"
                                         onClick={handleBulkDelete}
@@ -967,6 +1119,7 @@ export default function Dashboard({
                                         type="button"
                                         onClick={() => {
                                             setSelectedIds([]);
+                                            setLastCheckedId(null);
                                             setConfirmBulkDelete(false);
                                         }}
                                         className="text-xs text-[#8D8D8D] hover:text-[#191919] dark:text-[#8E8E93] dark:hover:text-[#F4F4F2] cursor-pointer"
@@ -974,6 +1127,29 @@ export default function Dashboard({
                                         {t.common.clear}
                                     </button>
                                 </div>
+                            </div>
+                        )}
+
+                        {enrichFeedback && (
+                            <div
+                                role="status"
+                                className={`flex items-center justify-between gap-2 border-b border-black/[0.05] px-1 py-2 text-xs dark:border-white/[0.07] ${
+                                    enrichFeedback.tone === 'success'
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : enrichFeedback.tone === 'error'
+                                          ? 'text-rose-600 dark:text-rose-400'
+                                          : 'text-[#6B6B66] dark:text-[#A1A1AA]'
+                                }`}
+                            >
+                                <span>{enrichFeedback.message}</span>
+                                <button
+                                    type="button"
+                                    onClick={() => setEnrichFeedback(null)}
+                                    aria-label={t.common.close}
+                                    className="p-0.5 opacity-70 hover:opacity-100 cursor-pointer"
+                                >
+                                    <X className="h-3 w-3" />
+                                </button>
                             </div>
                         )}
 
@@ -1034,16 +1210,29 @@ export default function Dashboard({
                                         return (
                                             <div
                                                 key={lead.id}
-                                                onClick={() => handleCardClick(lead.id)}
+                                                onClick={(e) => {
+                                                    if (selectedIds.length > 0 || (e.shiftKey && selectedLeadId !== null)) {
+                                                        if (e.shiftKey) {
+                                                            e.preventDefault();
+                                                        }
+                                                        handleToggleOne(lead.id, e);
+                                                        return;
+                                                    }
+                                                    handleCardClick(lead.id);
+                                                }}
                                                 style={listGridStyle}
                                                 className={`group -mx-1.5 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-2xl px-2 py-3 transition-colors cursor-pointer sm:-mx-3 sm:gap-3 sm:px-3 ${
+                                                    selectedIds.length > 0 ? 'select-none ' : ''
+                                                }${
                                                     inspectorOpen
                                                         ? 'lg:[grid-template-columns:var(--list-grid)] xl:[grid-template-columns:var(--list-grid-split)]'
                                                         : 'lg:[grid-template-columns:var(--list-grid)]'
                                                 } ${
-                                                    isInspected
-                                                        ? 'bg-zinc-50 dark:bg-white/[0.06]'
-                                                        : 'hover:bg-zinc-50/70 dark:hover:bg-white/[0.035]'
+                                                    isChecked
+                                                        ? 'bg-zinc-100/80 dark:bg-white/[0.075]'
+                                                        : isInspected
+                                                          ? 'bg-zinc-50 dark:bg-white/[0.06]'
+                                                          : 'hover:bg-zinc-50/70 dark:hover:bg-white/[0.035]'
                                                 }`}
                                             >
                                                 <div className="flex min-w-0 items-start gap-2 sm:gap-3">
@@ -1052,14 +1241,17 @@ export default function Dashboard({
                                                         aria-label={`Select ${lead.name}`}
                                                         onClick={(e) => {
                                                             e.stopPropagation();
-                                                            handleToggleOne(lead.id);
+                                                            if (e.shiftKey) {
+                                                                e.preventDefault();
+                                                            }
+                                                            handleToggleOne(lead.id, e);
                                                         }}
-                                                        className={`mt-1 h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-all cursor-pointer ${
+                                                        className={`mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-all cursor-pointer ${
                                                             isChecked
-                                                                ? 'flex border-[#191919] bg-[#191919] text-white opacity-100 dark:border-[#F4F4F2] dark:bg-[#F4F4F2] dark:text-[#111214]'
+                                                                ? 'border-[#191919] bg-[#191919] text-white opacity-100 dark:border-[#F4F4F2] dark:bg-[#F4F4F2] dark:text-[#111214]'
                                                                 : selectedIds.length > 0
-                                                                  ? 'flex border-zinc-300 bg-white opacity-100 dark:border-white/25 dark:bg-transparent'
-                                                                  : 'hidden sm:flex border-zinc-300 bg-white opacity-0 group-hover:opacity-100 dark:border-white/25 dark:bg-transparent'
+                                                                  ? 'border-zinc-300 bg-white opacity-100 dark:border-white/25 dark:bg-transparent'
+                                                                  : 'border-zinc-300 bg-white opacity-60 sm:opacity-0 sm:group-hover:opacity-100 dark:border-white/25 dark:bg-transparent'
                                                         }`}
                                                     >
                                                         {isChecked && (
@@ -1073,9 +1265,9 @@ export default function Dashboard({
                                                                 {lead.name}
                                                             </span>
                                                             {lead.website_type === 'real' &&
-                                                                lead.website && (
+                                                                normalizeExternalUrl(lead.website) && (
                                                                     <a
-                                                                        href={lead.website}
+                                                                        href={normalizeExternalUrl(lead.website)}
                                                                         target="_blank"
                                                                         rel="noopener noreferrer"
                                                                         onClick={(e) =>
@@ -1206,11 +1398,11 @@ export default function Dashboard({
                                                 )}
 
                                                 <div
-                                                    className="flex shrink-0 items-center justify-end gap-2"
+                                                    className="flex shrink-0 items-center justify-end gap-1 sm:gap-2"
                                                     onClick={(e) => e.stopPropagation()}
                                                 >
                                                     {lead.phone_wa && (
-                                                        <div className="hidden sm:inline-flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                                                        <div className="inline-flex items-center gap-0.5 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100">
                                                             <button
                                                                 type="button"
                                                                 onClick={(e) =>
@@ -1225,18 +1417,18 @@ export default function Dashboard({
                                                                     <Copy className="h-3.5 w-3.5" />
                                                                 )}
                                                             </button>
-                                                            <a
-                                                                href={buildWhatsAppUrl(
-                                                                    lead,
-                                                                    activeTemplate.body,
-                                                                )}
-                                                                target="_blank"
-                                                                rel="noopener noreferrer"
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    setQuickWaLead(lead);
+                                                                }}
                                                                 title="WhatsApp"
-                                                                className="rounded-full p-1.5 text-emerald-600 hover:bg-white dark:text-emerald-400 dark:hover:bg-white/[0.08]"
+                                                                aria-label={`WhatsApp ${lead.name}`}
+                                                                className="rounded-full p-1.5 text-emerald-600 hover:bg-white dark:text-emerald-400 dark:hover:bg-white/[0.08] cursor-pointer"
                                                             >
                                                                 <MessageCircle className="h-3.5 w-3.5" />
-                                                            </a>
+                                                            </button>
                                                         </div>
                                                     )}
 
@@ -1315,7 +1507,7 @@ export default function Dashboard({
                                         : 'opacity-0 translate-x-6 scale-[0.985] blur-[2px]'
                                 }`}
                             >
-                                <div className="wabi-scroll flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-2">
+                                <div className="wabi-scroll-hidden flex-1 overflow-y-auto overflow-x-hidden px-4 py-2">
                                     <LeadInspectorPanel
                                         lead={renderedInspectorLead}
                                         onClose={() => setSelectedLeadId(null)}
@@ -1337,6 +1529,7 @@ export default function Dashboard({
                                         onDeleted={() => setSelectedLeadId(null)}
                                         waTemplates={waTemplates}
                                         selectedTemplateId={selectedTemplateId}
+                                        activeCampaign={activeCampaign}
                                         onSelectTemplate={setSelectedTemplateId}
                                     />
                                 </div>
@@ -1364,6 +1557,16 @@ export default function Dashboard({
                 }
                 waTemplates={waTemplates}
                 selectedTemplateId={selectedTemplateId}
+                activeCampaign={activeCampaign}
+                onSelectTemplate={setSelectedTemplateId}
+            />
+
+            <QuickWaComposerModal
+                lead={quickWaLead}
+                onClose={() => setQuickWaLead(null)}
+                waTemplates={waTemplates}
+                selectedTemplateId={selectedTemplateId}
+                activeCampaign={activeCampaign}
                 onSelectTemplate={setSelectedTemplateId}
             />
 

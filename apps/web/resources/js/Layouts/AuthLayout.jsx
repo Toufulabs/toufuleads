@@ -17,7 +17,7 @@ export default function AuthLayout({
     switchLabel,
     children,
 }) {
-    const { t } = useLocale();
+    const { locale, t } = useLocale();
     const { isDark } = useTheme();
 
     return (
@@ -32,7 +32,7 @@ export default function AuthLayout({
             <Head title={title} />
 
             {/* Floating Minimal Header */}
-            <header className="fixed inset-x-0 top-0 z-50 pointer-events-none px-4 py-4 sm:px-8 sm:py-6">
+            <header className="fixed inset-x-0 top-0 z-50 pointer-events-none px-3.5 py-3 sm:px-8 sm:py-6">
                 <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">
                     <Link
                         href="/"
@@ -40,24 +40,31 @@ export default function AuthLayout({
                     >
                         <BrandLogo
                             markClassName="h-7 w-7 sm:h-9 sm:w-9"
-                            textClassName="text-[22px] sm:text-[26px]"
+                            textClassName="text-[19px] sm:text-[26px]"
                             className="transition-opacity duration-300 group-hover:opacity-80"
                         />
                     </Link>
 
-                    <div className="pointer-events-auto flex items-center gap-2 sm:gap-3">
-                        <ThemeSwitch />
-                        <LanguageSwitch />
+                    <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-3">
+                        <div className="flex items-center gap-1.5 sm:hidden">
+                            <ThemeSwitch compact />
+                            <LanguageSwitch compact />
+                        </div>
+                        <div className="hidden sm:flex items-center gap-3">
+                            <ThemeSwitch />
+                            <LanguageSwitch />
+                        </div>
                         <LiquidGlassLink href="/" size="sm">
-                            <span>{t.auth.backHome}</span>
+                            <span className="sm:hidden">{locale === 'id' ? 'Beranda' : 'Home'}</span>
+                            <span className="hidden sm:inline">{t.auth.backHome}</span>
                         </LiquidGlassLink>
                     </div>
                 </div>
             </header>
 
             {/* Centered Elevated Studio Card */}
-            <main className="flex flex-1 items-center justify-center px-4 pt-28 pb-16 sm:px-6">
-                <div className="blur-in w-full max-w-[440px] rounded-[34px] border border-black/[0.05] bg-white px-7 py-9 sm:px-10 sm:py-11 shadow-[0_30px_90px_rgba(0,0,0,0.075),0_4px_16px_rgba(0,0,0,0.03)] dark:border-white/[0.08] dark:bg-[#161719] dark:shadow-[0_30px_90px_rgba(0,0,0,0.55)]">
+            <main className="flex flex-1 items-center justify-center px-4 pt-20 pb-12 sm:px-6 sm:pt-28 sm:pb-16">
+                <div className="blur-in w-full max-w-[440px] rounded-[28px] sm:rounded-[34px] border border-black/[0.05] bg-white px-6 py-8 sm:px-10 sm:py-11 shadow-[0_30px_90px_rgba(0,0,0,0.075),0_4px_16px_rgba(0,0,0,0.03)] dark:border-white/[0.08] dark:bg-[#161719] dark:shadow-[0_30px_90px_rgba(0,0,0,0.55)]">
                     <div className="text-center">
                         <BrandLogo variant="mark" className="mx-auto h-11 w-11" />
 

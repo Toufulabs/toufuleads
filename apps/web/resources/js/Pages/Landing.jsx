@@ -193,7 +193,7 @@ export default function Landing() {
             <Head title={t.landing.pageTitle} />
 
             {/* Floating Minimal Header */}
-            <header className="fixed inset-x-0 top-0 z-50 pointer-events-none bg-gradient-to-b from-white via-white/85 to-transparent dark:from-[#0F1011] dark:via-[#0F1011]/85 dark:to-transparent px-4 py-4 sm:px-8 sm:py-6">
+            <header className="fixed inset-x-0 top-0 z-50 pointer-events-none bg-gradient-to-b from-white via-white/85 to-transparent dark:from-[#0F1011] dark:via-[#0F1011]/85 dark:to-transparent px-3.5 py-3 sm:px-8 sm:py-6">
                 <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">
                     <Link
                         href="/"
@@ -201,14 +201,20 @@ export default function Landing() {
                     >
                         <BrandLogo
                             markClassName="h-7 w-7 sm:h-9 sm:w-9"
-                            textClassName="text-[22px] sm:text-[26px]"
+                            textClassName="text-[19px] sm:text-[26px]"
                             className="transition-opacity duration-300 group-hover:opacity-80"
                         />
                     </Link>
 
-                    <div className="pointer-events-auto flex items-center gap-2 sm:gap-3">
-                        <ThemeSwitch />
-                        <LanguageSwitch />
+                    <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-3">
+                        <div className="flex items-center gap-1.5 sm:hidden">
+                            <ThemeSwitch compact />
+                            <LanguageSwitch compact />
+                        </div>
+                        <div className="hidden sm:flex items-center gap-3">
+                            <ThemeSwitch />
+                            <LanguageSwitch />
+                        </div>
                         {!user && (
                             <Link
                                 href="/login"
@@ -230,7 +236,7 @@ export default function Landing() {
             </header>
 
             {/* Section 1: Hero + Interactive 3-Card Fanned Deck */}
-            <section className="px-5 pt-32 pb-20 sm:px-8 sm:pt-40 sm:pb-24">
+            <section className="px-4 pt-24 pb-14 sm:px-8 sm:pt-40 sm:pb-24">
                 <div className="mx-auto max-w-4xl text-center">
                     <div className="blur-in">
                         <MorphHeadline
@@ -270,17 +276,17 @@ export default function Landing() {
                 </div>
 
                 {/* Fanned 3-Phone Realistic Hardware Deck */}
-                <div className="hero-deck-stage relative -mx-5 mt-8 sm:mx-auto sm:mt-10 h-[445px] sm:h-[515px] max-w-[960px] overflow-hidden">
+                <div className="hero-deck-stage relative -mx-4 mt-8 sm:mx-auto sm:mt-10 h-[415px] sm:h-[515px] max-w-[960px] overflow-hidden">
                     {/* Phone 0 (Left): Google Maps Mobile Place Sheet */}
                     <div
                         onClick={() => setActiveDeck(0)}
-                        className={`hero-deck-card ${getDeckPositionClass(0)} w-[228px] sm:w-[286px] h-[465px] sm:h-[530px]`}
+                        className={`hero-deck-card ${getDeckPositionClass(0)} w-[216px] sm:w-[286px] h-[440px] sm:h-[530px]`}
                     >
-                        <IPhoneFrame className="h-full w-full" screenClassName="bg-[#EEF3ED]">
+                        <IPhoneFrame className="h-full w-full" screenClassName="bg-[#EEF3ED] dark:bg-[#13171C]">
                             {/* Realistic stylized map canvas */}
                             <div
                                 aria-hidden="true"
-                                className="pointer-events-none absolute inset-0"
+                                className="pointer-events-none absolute inset-0 dark:opacity-20"
                                 style={{
                                     backgroundImage:
                                         'linear-gradient(118deg, transparent 28%, rgba(255,255,255,0.92) 28% 32%, transparent 32%), linear-gradient(28deg, transparent 54%, rgba(255,255,255,0.88) 54% 58%, transparent 58%), radial-gradient(circle at 26% 30%, rgba(187,247,208,0.65) 0%, transparent 40%), radial-gradient(circle at 75% 22%, rgba(191,219,254,0.5) 0%, transparent 38%)',
@@ -288,43 +294,43 @@ export default function Landing() {
                             />
 
                             {/* Maps Search Bar */}
-                            <div className="relative z-10 mx-3.5 mt-1 flex items-center gap-2 rounded-full border border-black/[0.06] bg-white/95 px-3 py-1.5 text-[11px] text-zinc-700 shadow-xs">
-                                <Search className="h-3 w-3 shrink-0 text-zinc-400" />
+                            <div className="relative z-10 mx-3.5 mt-1 flex items-center gap-2 rounded-full border border-black/[0.06] bg-white/95 px-3 py-1.5 text-[11px] text-zinc-700 shadow-xs dark:border-white/[0.1] dark:bg-[#1E2228]/95 dark:text-zinc-200">
+                                <Search className="h-3 w-3 shrink-0 text-zinc-400 dark:text-zinc-500" />
                                 <span className="truncate">klinik gigi jakarta selatan</span>
                             </div>
 
                             {/* Map Pin */}
                             <div className="relative z-10 mt-10 flex flex-col items-center">
-                                <span className="rounded-full bg-white/95 px-2.5 py-0.5 text-[10px] font-medium text-[#191919] shadow-sm">
+                                <span className="rounded-full bg-white/95 px-2.5 py-0.5 text-[10px] font-medium text-[#191919] shadow-sm dark:bg-[#1E2228] dark:text-[#F4F4F2]">
                                     Klinik Senyum
                                 </span>
-                                <span className="mt-1 flex h-6 w-6 items-center justify-center rounded-full bg-rose-500 text-white shadow-md ring-2 ring-white">
+                                <span className="mt-1 flex h-6 w-6 items-center justify-center rounded-full bg-rose-500 text-white shadow-md ring-2 ring-white dark:ring-[#181B20]">
                                     <MapPin className="h-3.5 w-3.5" />
                                 </span>
                             </div>
 
                             {/* Google Maps Bottom Place Sheet */}
-                            <div className="absolute inset-x-0 bottom-0 z-10 rounded-t-[24px] border-t border-black/[0.06] bg-white px-4 pt-3 pb-10 shadow-[0_-8px_24px_rgba(0,0,0,0.06)]">
-                                <div className="mx-auto mb-2.5 h-1 w-8 rounded-full bg-zinc-200" />
+                            <div className="absolute inset-x-0 bottom-0 z-10 rounded-t-[24px] border-t border-black/[0.06] bg-white px-4 pt-3 pb-10 shadow-[0_-8px_24px_rgba(0,0,0,0.06)] dark:border-white/[0.08] dark:bg-[#181B20] dark:shadow-[0_-8px_24px_rgba(0,0,0,0.45)]">
+                                <div className="mx-auto mb-2.5 h-1 w-8 rounded-full bg-zinc-200 dark:bg-white/15" />
                                 <div className="flex items-start justify-between gap-2">
                                     <div>
-                                        <div className="text-[13px] font-semibold text-[#191919] leading-tight">
+                                        <div className="text-[13px] font-semibold text-[#191919] dark:text-[#F4F4F2] leading-tight">
                                             Klinik Senyum Dharmawangsa
                                         </div>
-                                        <div className="mt-1 flex items-center gap-1 text-[11px] text-zinc-500">
-                                            <span className="font-medium text-zinc-800">4.9</span>
+                                        <div className="mt-1 flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                                            <span className="font-medium text-zinc-800 dark:text-zinc-200">4.9</span>
                                             <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
                                             <span>(184) · Dental clinic</span>
                                         </div>
                                     </div>
                                 </div>
 
-                                <div className="mt-3 space-y-1.5 text-[11px] text-zinc-600">
+                                <div className="mt-3 space-y-1.5 text-[11px] text-zinc-600 dark:text-zinc-400">
                                     <div className="truncate">Jl. Dharmawangsa Raya No. 14</div>
-                                    <div className="font-mono text-emerald-700">+62 812-3456-7890</div>
+                                    <div className="font-mono text-emerald-700 dark:text-emerald-400">+62 812-3456-7890</div>
                                 </div>
 
-                                <div className="mt-3.5 inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/70 px-3 py-1 text-[10.5px] font-medium text-emerald-800">
+                                <div className="mt-3.5 inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/70 px-3 py-1 text-[10.5px] font-medium text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-950/50 dark:text-emerald-300">
                                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                                     {t.landing.mockup.savedBadge}
                                 </div>
@@ -335,58 +341,58 @@ export default function Landing() {
                     {/* Phone 1 (Center / Front): Real WhatsApp Business Conversation */}
                     <div
                         onClick={() => setActiveDeck(1)}
-                        className={`hero-deck-card ${getDeckPositionClass(1)} w-[228px] sm:w-[286px] h-[465px] sm:h-[530px]`}
+                        className={`hero-deck-card ${getDeckPositionClass(1)} w-[216px] sm:w-[286px] h-[440px] sm:h-[530px]`}
                     >
-                        <IPhoneFrame className="h-full w-full" screenClassName="bg-[#EFEAE2]">
+                        <IPhoneFrame className="h-full w-full" screenClassName="bg-[#EFEAE2] dark:bg-[#0B141A]">
                             {/* WhatsApp Top Bar */}
-                            <div className="flex items-center justify-between border-b border-black/[0.06] bg-[#F7F7F7]/95 px-3 py-2 backdrop-blur-sm">
+                            <div className="flex items-center justify-between border-b border-black/[0.06] bg-[#F7F7F7]/95 px-3 py-2 backdrop-blur-sm dark:border-white/[0.08] dark:bg-[#1F2C34]/95">
                                 <div className="flex items-center gap-2 min-w-0">
-                                    <ChevronLeft className="h-4 w-4 shrink-0 text-zinc-600" />
+                                    <ChevronLeft className="h-4 w-4 shrink-0 text-zinc-600 dark:text-zinc-300" />
                                     <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-[11px] font-semibold text-white">
                                         KS
                                     </div>
                                     <div className="min-w-0">
-                                        <div className="truncate text-[11.5px] font-semibold text-[#191919] leading-tight">
+                                        <div className="truncate text-[11.5px] font-semibold text-[#191919] dark:text-[#E9EDEF] leading-tight">
                                             Klinik Senyum
                                         </div>
-                                        <div className="font-mono text-[9.5px] text-emerald-700">
+                                        <div className="font-mono text-[9.5px] text-emerald-700 dark:text-emerald-400">
                                             6281234567890
                                         </div>
                                     </div>
                                 </div>
-                                <Phone className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                                <Phone className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
                             </div>
 
                             {/* Chat Messages */}
-                            <div className="space-y-2.5 px-3 py-3 text-[11px] leading-[1.38] text-[#191919]">
-                                <div className="mx-auto w-fit rounded-full bg-white/80 px-2.5 py-0.5 text-[9.5px] text-zinc-500 shadow-2xs">
+                            <div className="space-y-2.5 px-3 py-3 text-[11px] leading-[1.38] text-[#191919] dark:text-[#E9EDEF]">
+                                <div className="mx-auto w-fit rounded-full bg-white/80 px-2.5 py-0.5 text-[9.5px] text-zinc-500 shadow-2xs dark:bg-[#182229]/90 dark:text-[#8696A0]">
                                     {t.landing.mockup.today}
                                 </div>
 
-                                <div className="ml-auto max-w-[85%] rounded-2xl rounded-tr-sm bg-[#D9FDD3] px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
+                                <div className="ml-auto max-w-[85%] rounded-2xl rounded-tr-sm bg-[#D9FDD3] px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#005C4B]">
                                     <p>
                                         Halo Dok, kami lihat Klinik Senyum di Kebayoran Baru punya rating 4.9. Mau kirim demo sistem booking WA otomatis untuk pasien?
                                     </p>
-                                    <div className="mt-1 flex items-center justify-end gap-1 text-[9px] text-zinc-500">
+                                    <div className="mt-1 flex items-center justify-end gap-1 text-[9px] text-zinc-500 dark:text-white/60">
                                         <span>09:42</span>
-                                        <CheckCheck className="h-3 w-3 text-sky-500" />
+                                        <CheckCheck className="h-3 w-3 text-sky-500 dark:text-[#53BDEB]" />
                                     </div>
                                 </div>
 
-                                <div className="mr-auto max-w-[84%] rounded-2xl rounded-tl-sm bg-white px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
+                                <div className="mr-auto max-w-[84%] rounded-2xl rounded-tl-sm bg-white px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#202C33]">
                                     <p>
                                         Halo, menarik nih. Boleh kirim detail & estimasi biayanya ke nomor ini ya.
                                     </p>
-                                    <div className="mt-1 text-right text-[9px] text-zinc-400">
+                                    <div className="mt-1 text-right text-[9px] text-zinc-400 dark:text-[#8696A0]">
                                         09:44
                                     </div>
                                 </div>
 
-                                <div className="ml-auto max-w-[78%] rounded-2xl rounded-tr-sm bg-[#D9FDD3] px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
+                                <div className="ml-auto max-w-[78%] rounded-2xl rounded-tr-sm bg-[#D9FDD3] px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#005C4B]">
                                     <p>Siap Dok, meluncur sekarang.</p>
-                                    <div className="mt-1 flex items-center justify-end gap-1 text-[9px] text-zinc-500">
+                                    <div className="mt-1 flex items-center justify-end gap-1 text-[9px] text-zinc-500 dark:text-white/60">
                                         <span>09:45</span>
-                                        <CheckCheck className="h-3 w-3 text-sky-500" />
+                                        <CheckCheck className="h-3 w-3 text-sky-500 dark:text-[#53BDEB]" />
                                     </div>
                                 </div>
                             </div>
@@ -396,7 +402,7 @@ export default function Landing() {
                     {/* Phone 2 (Right): ToufuLeads Mobile Pipeline */}
                     <div
                         onClick={() => setActiveDeck(2)}
-                        className={`hero-deck-card ${getDeckPositionClass(2)} w-[228px] sm:w-[286px] h-[465px] sm:h-[530px]`}
+                        className={`hero-deck-card ${getDeckPositionClass(2)} w-[216px] sm:w-[286px] h-[440px] sm:h-[530px]`}
                     >
                         <IPhoneFrame className="h-full w-full" screenClassName="bg-[#FBFBFB] dark:bg-[#141517]">
                             <div className="border-b border-zinc-200/70 bg-white px-4 pt-1 pb-2.5 dark:border-white/[0.08] dark:bg-[#18191C]">
@@ -522,7 +528,7 @@ export default function Landing() {
                                         setActiveViewIndex(idx);
                                         setViewAutoPlay(false);
                                     }}
-                                    className={`relative z-10 inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm sm:text-base tracking-[-0.02em] transition-colors duration-300 cursor-pointer ${
+                                    className={`relative z-10 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] sm:gap-2 sm:px-4 sm:py-2 sm:text-base tracking-[-0.02em] transition-colors duration-300 cursor-pointer ${
                                         active
                                             ? 'font-medium text-[#191919] dark:text-[#F4F4F2]'
                                             : 'text-[#8D8D8D] hover:text-[#191919] dark:text-[#8E8E93] dark:hover:text-[#F4F4F2]'
@@ -544,8 +550,8 @@ export default function Landing() {
 
                 {/* Central Realistic iPhone Frame with Generous Shadow Padding + Crossfade */}
                 <div className="relative mx-auto mt-6 flex max-w-3xl items-end justify-center">
-                    <div className="phone-bottom-fade h-[440px] sm:h-[505px] overflow-hidden px-10 sm:px-16 pt-10 sm:pt-12">
-                        <IPhoneFrame className="mx-auto w-[248px] sm:w-[310px] h-[480px] sm:h-[550px]">
+                    <div className="phone-bottom-fade h-[410px] sm:h-[505px] overflow-hidden px-4 sm:px-16 pt-8 sm:pt-12">
+                        <IPhoneFrame className="mx-auto w-[238px] sm:w-[310px] h-[456px] sm:h-[550px]">
                             <div className="relative h-full w-full overflow-hidden bg-white dark:bg-[#161719]">
                                 {NICHE_VIEWS.map((niche, idx) => {
                                     const isActive = idx === activeViewIndex;
@@ -554,7 +560,7 @@ export default function Landing() {
                                             key={niche.id}
                                             src={niche.image}
                                             alt={niche.alt}
-                                            className={`absolute inset-0 block h-full w-full object-cover object-top transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] dark:brightness-90 dark:contrast-[1.03] ${
+                                            className={`absolute inset-0 block h-full w-full object-cover object-top transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] dark:brightness-[0.82] dark:contrast-[1.06] ${
                                                 isActive
                                                     ? 'z-10 opacity-100 scale-100 blur-0'
                                                     : 'z-0 opacity-0 scale-[0.985] blur-[4px] pointer-events-none'
@@ -562,6 +568,10 @@ export default function Landing() {
                                         />
                                     );
                                 })}
+                                <div
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute inset-0 z-20 hidden dark:block bg-gradient-to-b from-black/15 via-transparent to-black/25"
+                                />
                             </div>
                         </IPhoneFrame>
                     </div>
@@ -591,24 +601,34 @@ export default function Landing() {
                 >
                     <div className="mx-auto flex max-w-6xl flex-col items-center justify-center gap-8 lg:flex-row lg:items-end">
                         {/* Real Desktop Dashboard Screenshot */}
-                        <div className="w-full lg:w-[68%] rounded-[24px] border border-white/90 bg-white/85 p-2 shadow-[0_28px_80px_rgba(0,0,0,0.11)] backdrop-blur-md dark:border-white/[0.1] dark:bg-[#161719]/80 dark:shadow-[0_28px_80px_rgba(0,0,0,0.6)]">
-                            <div className="overflow-hidden rounded-[17px] border border-black/[0.06] bg-white dark:border-white/[0.08] dark:bg-[#111214]">
+                        <div className="w-full lg:w-[68%] rounded-[20px] sm:rounded-[24px] border border-white/90 bg-white/85 p-1.5 sm:p-2 shadow-[0_28px_80px_rgba(0,0,0,0.11)] backdrop-blur-md dark:border-white/[0.12] dark:bg-[#161719]/85 dark:shadow-[0_28px_80px_rgba(0,0,0,0.65)]">
+                            <div className="relative overflow-hidden rounded-[15px] sm:rounded-[17px] border border-black/[0.06] bg-white dark:border-white/[0.08] dark:bg-[#111214]">
                                 <img
                                     src="/images/showcase/dashboard-desktop.png"
                                     alt="ToufuLeads live dashboard with normalized WhatsApp numbers"
-                                    className="block w-full object-cover object-top dark:brightness-90 dark:contrast-[1.04]"
+                                    className="block w-full object-cover object-top dark:brightness-[0.82] dark:contrast-[1.06]"
+                                />
+                                <div
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute inset-0 hidden dark:block bg-black/10"
                                 />
                             </div>
                         </div>
 
                         {/* Overlapping Real Mobile Maps + Extension HUD inside iPhone Frame */}
-                        <div className="phone-bottom-fade h-[410px] sm:h-[465px] overflow-hidden px-10 sm:px-12 pt-8 sm:pt-10 lg:-ml-28 lg:translate-y-4 shrink-0">
-                            <IPhoneFrame className="w-[240px] sm:w-[264px] h-[470px] sm:h-[510px]">
-                                <img
-                                    src="/images/showcase/maps-mobile.png"
-                                    alt="ToufuLeads extension running on Google Maps"
-                                    className="block h-full w-full object-cover object-top dark:brightness-90"
-                                />
+                        <div className="phone-bottom-fade h-[380px] sm:h-[465px] overflow-hidden px-4 sm:px-12 pt-6 sm:pt-10 lg:-ml-28 lg:translate-y-4 shrink-0">
+                            <IPhoneFrame className="w-[232px] sm:w-[264px] h-[448px] sm:h-[510px]">
+                                <div className="relative h-full w-full overflow-hidden">
+                                    <img
+                                        src="/images/showcase/maps-mobile.png"
+                                        alt="ToufuLeads extension running on Google Maps"
+                                        className="block h-full w-full object-cover object-top dark:brightness-[0.82] dark:contrast-[1.05]"
+                                    />
+                                    <div
+                                        aria-hidden="true"
+                                        className="pointer-events-none absolute inset-0 hidden dark:block bg-black/12"
+                                    />
+                                </div>
                             </IPhoneFrame>
                         </div>
                     </div>
@@ -638,7 +658,7 @@ export default function Landing() {
 
             {/* Minimal Single-Row Hairline Footer */}
             <footer className="border-t border-zinc-900/[0.07] dark:border-white/[0.08] px-5 py-7 sm:px-8">
-                <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 text-[14px] text-[#737373] dark:text-[#8E8E93]">
+                <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 text-center text-[13px] sm:flex-row sm:text-left sm:text-[14px] text-[#737373] dark:text-[#8E8E93]">
                     <div className="flex flex-wrap items-center gap-2">
                         <span>ToufuLeads © {new Date().getFullYear()}</span>
                         <span>•</span>

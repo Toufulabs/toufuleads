@@ -8,6 +8,7 @@ const STORAGE_KEYS = {
     API_BASE_URL: 'apiBaseUrl',
     USER: 'user',
     HUD_PREFS: 'toufuleads_hud_prefs',
+    DISCOVER_CONTEXT: 'toufuleads_discover_context',
 };
 
 function normalizeOrigin(rawUrl) {
@@ -46,7 +47,7 @@ async function apiRequest(apiBaseUrl, token, path, options = {}) {
 
     const data = await response.json().catch(() => ({}));
 
-    if (response.status === 401) {
+    if (response.status === 401 && options.clearOnUnauthorized !== false) {
         await chrome.storage.local.remove([STORAGE_KEYS.TOKEN, STORAGE_KEYS.USER]);
     }
 
@@ -88,6 +89,37 @@ async function handleExternalMessage(message, sender) {
         return { success: true, selectedCampaignId: campaignId };
     }
 
+    if (message?.type === 'SET_DISCOVER_CONTEXT') {
+        const prompt = typeof message.prompt === 'string' ? message.prompt.trim() : '';
+        const entityType = typeof message.entityType === 'string' ? message.entityType.trim() : 'auto';
+        const campaignId = message.campaignId ? String(message.campaignId).trim() : '';
+
+        if (campaignId) {
+            const existing = await chrome.storage.local.get([STORAGE_KEYS.HUD_PREFS]);
+            const prevPrefs =
+                existing?.[STORAGE_KEYS.HUD_PREFS] && typeof existing[STORAGE_KEYS.HUD_PREFS] === 'object'
+                    ? existing[STORAGE_KEYS.HUD_PREFS]
+                    : {};
+            await chrome.storage.local.set({
+                [STORAGE_KEYS.HUD_PREFS]: {
+                    ...prevPrefs,
+                    selectedCampaignId: campaignId,
+                },
+            });
+        }
+
+        await chrome.storage.local.set({
+            [STORAGE_KEYS.DISCOVER_CONTEXT]: {
+                prompt,
+                entityType,
+                campaignId,
+                savedAt: Date.now(),
+            },
+        });
+
+        return { success: true };
+    }
+
     if (!message || message.type !== 'SYNC_SANCTUM_TOKEN') {
         return { success: false, error: 'Unsupported message type.' };
     }
@@ -108,6 +140,7 @@ async function handleExternalMessage(message, sender) {
 
     const verification = await apiRequest(candidateBaseUrl, token, '/api/v1/user/verify', {
         method: 'GET',
+        clearOnUnauthorized: false,
     });
 
     if (!verification?.authenticated) {
@@ -222,6 +255,41 @@ async function handleInternalMessage(message) {
                 campaign_id: data.campaign_id,
                 mode: data.mode || mode,
                 summary: data.summary,
+            };
+        }
+
+        case 'DISCOVER_EXTRACT_FROM_SERP': {
+            const payload = message.payload || {};
+            const campaignId = Number(payload.campaign_id);
+            const prompt = typeof payload.prompt === 'string' ? payload.prompt.trim() : '';
+            const entityType = typeof payload.entity_type === 'string' ? payload.entity_type : 'auto';
+            const results = Array.isArray(payload.results) ? payload.results.slice(0, 50) : [];
+
+            if (!campaignId || !prompt || results.length === 0) {
+                return {
+                    success: false,
+                    error: 'Campaign, prompt, and SERP results are required.',
+                };
+            }
+
+            const data = await apiRequest(apiBaseUrl, sanctumToken, '/api/v1/discover/extract', {
+                method: 'POST',
+                body: JSON.stringify({
+                    campaign_id: campaignId,
+                    prompt,
+                    entity_type: entityType,
+                    results,
+                }),
+            });
+
+            return {
+                success: true,
+                campaign_id: data.campaign_id,
+                used_ai_fallback: Boolean(data.used_ai_fallback),
+                count: Number(data.count || 0),
+                extracted_count: Number(data.extracted_count || 0),
+                campaign_leads_count: Number(data.campaign_leads_count || 0),
+                items: Array.isArray(data.items) ? data.items : [],
             };
         }
 

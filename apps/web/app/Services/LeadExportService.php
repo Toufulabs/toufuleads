@@ -8,6 +8,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\File;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Cell\Hyperlink;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
@@ -33,7 +34,7 @@ class LeadExportService
         'Category',
         'Address',
         'Phone Raw',
-        'WhatsApp (628)',
+        'WhatsApp',
         'Website',
         'Website Type',
         'Google Maps URL',
@@ -48,6 +49,8 @@ class LeadExportService
         'Email',
         'Platform / Handle',
         'Source URL',
+        'Source Type',
+        'Brand / Org',
     ];
 
     /**
@@ -96,7 +99,11 @@ class LeadExportService
 
             $query->chunk(200, function ($leads) use ($handle): void {
                 foreach ($leads as $lead) {
-                    fputcsv($handle, $this->rowValues($lead));
+                    $csvRow = array_map(
+                        fn ($val) => is_string($val) ? $this->neutralizeFormulaCell($val) : $val,
+                        $this->rowValues($lead)
+                    );
+                    fputcsv($handle, $csvRow);
                 }
             });
 
@@ -154,7 +161,12 @@ class LeadExportService
                     foreach ($values as $colIdx => $val) {
                         $col = Coordinate::stringFromColumnIndex($colIdx + 1);
                         $cellCoord = $col.$rowNum;
-                        $sheet->setCellValue($cellCoord, $val);
+                        if (is_int($val) || is_float($val)) {
+                            $sheet->setCellValue($cellCoord, $val);
+                        } else {
+                            $safeText = $val === null ? '' : $this->neutralizeFormulaCell((string) $val);
+                            $sheet->setCellValueExplicit($cellCoord, $safeText, DataType::TYPE_STRING);
+                        }
                     }
 
                     // Clickable WhatsApp link on column G (WhatsApp 628)
@@ -189,7 +201,7 @@ class LeadExportService
                         $sheet->getStyle("U{$rowNum}")->getFont()->setUnderline(true);
                     }
 
-                    $sheet->getStyle("A{$rowNum}:U{$rowNum}")->applyFromArray([
+                    $sheet->getStyle("A{$rowNum}:W{$rowNum}")->applyFromArray([
                         'font' => [
                             'name' => 'Inter',
                             'size' => 10,
@@ -242,6 +254,8 @@ class LeadExportService
                 'S' => 26,
                 'T' => 24,
                 'U' => 36,
+                'V' => 16,
+                'W' => 24,
             ];
             foreach ($widths as $col => $width) {
                 $sheet->getColumnDimension($col)->setWidth($width);
@@ -286,14 +300,18 @@ class LeadExportService
             'total' => $leads->count(),
             'totalMatching' => $totalMatching,
             'wa' => $leads->whereNotNull('phone_wa')->count(),
+            'email' => $leads->filter(fn (Lead $l) => self::metaEmail($l) !== null)->count(),
             'cold' => $leads->where('status', 'cold')->count(),
             'warm' => $leads->where('status', 'warm')->count(),
             'hot' => $leads->where('status', 'hot')->count(),
         ];
 
+        $hasRatings = $leads->contains(fn (Lead $l) => $l->rating !== null);
+
         $pdf = Pdf::loadView('exports.leads-pdf', [
             'leads' => $leads,
             'stats' => $stats,
+            'hasRatings' => $hasRatings,
             'truncated' => $truncated,
             'pdfLimit' => self::PDF_ROW_LIMIT,
             'databaseNames' => $databaseNames,
@@ -330,42 +348,70 @@ class LeadExportService
         $databaseNames = $this->resolveSelectedDatabaseNames($user, $filters);
 
         return response()->streamDownload(function () use ($query, $databaseNames): void {
-            $items = $query->get()->map(function (Lead $lead): array {
-                return [
-                    'id' => $lead->id,
-                    'place_id' => $lead->place_id,
-                    'name' => $lead->name,
-                    'category' => $lead->category,
-                    'address' => $lead->address,
-                    'phone_raw' => $lead->phone_raw,
-                    'phone_wa' => $lead->phone_wa,
-                    'wa_url' => self::whatsappUrl($lead->phone_wa),
-                    'website' => $lead->website,
-                    'website_type' => $lead->website_type,
-                    'google_maps_url' => $lead->google_maps_url,
-                    'email' => self::metaEmail($lead),
-                    'platform_handle' => self::metaPlatformHandle($lead),
-                    'source_url' => self::metaSourceUrl($lead),
-                    'rating' => $lead->rating !== null ? (float) $lead->rating : null,
-                    'reviews_count' => $lead->reviews_count,
-                    'stage' => $lead->status,
-                    'database' => $lead->campaign?->name,
-                    'last_contacted_at' => $lead->last_contacted_at?->toIso8601String(),
-                    'next_follow_up_at' => $lead->next_follow_up_at?->toIso8601String(),
-                    'notes' => $lead->notes,
-                    'scraped_at' => $lead->scraped_at?->toIso8601String(),
-                ];
-            })->values()->all();
+            $exportedAt = json_encode(now()->toIso8601String(), JSON_UNESCAPED_SLASHES);
+            $databasesJson = json_encode($databaseNames, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
-            echo json_encode([
-                'exported_at' => now()->toIso8601String(),
-                'databases' => $databaseNames,
-                'total' => count($items),
-                'leads' => $items,
-            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            echo "{\n";
+            echo "  \"exported_at\": {$exportedAt},\n";
+            echo "  \"databases\": {$databasesJson},\n";
+            echo "  \"leads\": [\n";
+
+            $count = 0;
+            $query->chunk(200, function ($leads) use (&$count): void {
+                foreach ($leads as $lead) {
+                    $row = [
+                        'id' => $lead->id,
+                        'place_id' => $lead->place_id,
+                        'source_type' => $lead->source_type,
+                        'entity_type' => $lead->entity_type,
+                        'name' => $lead->name,
+                        'category' => $lead->category,
+                        'company_or_org' => self::metaCompanyOrOrg($lead),
+                        'address' => $lead->address,
+                        'phone_raw' => $lead->phone_raw,
+                        'phone_wa' => $lead->phone_wa,
+                        'wa_url' => self::whatsappUrl($lead->phone_wa),
+                        'website' => $lead->website,
+                        'website_type' => $lead->website_type,
+                        'google_maps_url' => $lead->google_maps_url,
+                        'email' => self::metaEmail($lead),
+                        'platform_handle' => self::metaPlatformHandle($lead),
+                        'source_url' => self::metaSourceUrl($lead),
+                        'rating' => $lead->rating !== null ? (float) $lead->rating : null,
+                        'reviews_count' => $lead->reviews_count,
+                        'stage' => $lead->status,
+                        'database' => $lead->campaign?->name,
+                        'last_contacted_at' => $lead->last_contacted_at?->toIso8601String(),
+                        'next_follow_up_at' => $lead->next_follow_up_at?->toIso8601String(),
+                        'notes' => $lead->notes,
+                        'scraped_at' => $lead->scraped_at?->toIso8601String(),
+                    ];
+
+                    $prefix = $count === 0 ? '    ' : ",\n    ";
+                    echo $prefix.(json_encode($row, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '{}');
+                    $count++;
+                }
+            });
+
+            echo "\n  ],\n";
+            echo "  \"total\": {$count}\n";
+            echo "}\n";
         }, $filename, [
             'Content-Type' => 'application/json; charset=UTF-8',
         ]);
+    }
+
+    private function neutralizeFormulaCell(string $value): string
+    {
+        if ($value === '') {
+            return '';
+        }
+
+        if (preg_match('/^[=+\-@\t\r]/', $value)) {
+            return "'".$value;
+        }
+
+        return $value;
     }
 
     /**
@@ -397,7 +443,17 @@ class LeadExportService
             self::metaEmail($lead),
             self::metaPlatformHandle($lead),
             self::metaSourceUrl($lead),
+            $lead->source_type,
+            self::metaCompanyOrOrg($lead),
         ];
+    }
+
+    public static function metaCompanyOrOrg(Lead $lead): ?string
+    {
+        $meta = is_array($lead->meta) ? $lead->meta : [];
+        $org = isset($meta['company_or_org']) && is_string($meta['company_or_org']) ? trim($meta['company_or_org']) : '';
+
+        return $org !== '' ? $org : null;
     }
 
     public static function metaEmail(Lead $lead): ?string

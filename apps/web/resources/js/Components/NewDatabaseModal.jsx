@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { router } from '@inertiajs/react';
 import axios from 'axios';
-import { ExternalLink, X } from 'lucide-react';
+import { ExternalLink, Laptop, X } from 'lucide-react';
 import useAnimatedPresence from '../hooks/useAnimatedPresence';
+import useMobileDevice from '../hooks/useMobileDevice';
 import { useLocale } from '../i18n/LocaleContext';
 
 const EXTENSION_ID_KEY = 'toufuleads_extension_id';
@@ -53,15 +54,19 @@ function notifyExtensionSelectCampaign(campaign) {
 }
 
 const inputClasses =
-    'w-full rounded-2xl border border-black/[0.08] bg-[#F8F8F8] px-4 py-2.5 text-sm text-[#191919] placeholder:text-[#8D8D8D] transition-colors focus:border-black/25 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:placeholder:text-[#71717A] dark:focus:border-white/25 dark:focus:bg-[#1E1F23]';
+    'w-full rounded-2xl border border-black/[0.08] bg-[#F8F8F8] px-4 py-2.5 text-base sm:text-sm text-[#191919] placeholder:text-[#8D8D8D] transition-colors focus:border-black/25 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:placeholder:text-[#71717A] dark:focus:border-white/25 dark:focus:bg-[#1E1F23]';
 
-export default function NewDatabaseModal({ open, onClose }) {
-    const { t } = useLocale();
+export default function NewDatabaseModal({ open, onClose, onCreated = null }) {
+    const { locale, t } = useLocale();
+    const isId = locale === 'id';
+    const isMobileDevice = useMobileDevice();
     const { mounted, closing } = useAnimatedPresence(open, 180);
     const [keyword, setKeyword] = useState('');
     const [location, setLocation] = useState('');
     const [customName, setCustomName] = useState('');
     const [nameTouched, setNameTouched] = useState(false);
+    const [offerNiche, setOfferNiche] = useState('');
+    const [offerContext, setOfferContext] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
 
@@ -71,6 +76,8 @@ export default function NewDatabaseModal({ open, onClose }) {
         setLocation('');
         setCustomName('');
         setNameTouched(false);
+        setOfferNiche('');
+        setOfferContext('');
         setError('');
 
         const onKeyDown = (event) => {
@@ -108,16 +115,28 @@ export default function NewDatabaseModal({ open, onClose }) {
             }
         }
 
+        const stayOnDiscover =
+            !openMapsAfter &&
+            (typeof onCreated === 'function' || window.location.pathname.startsWith('/discover'));
+
         try {
             const { data } = await axios.post('/campaigns', {
                 name: finalName,
                 keyword: keyword.trim() || null,
                 location: location.trim() || null,
-                open_in_dashboard: true,
+                offer_niche: offerNiche.trim() || null,
+                offer_context: offerContext.trim() || null,
+                open_in_dashboard: !stayOnDiscover,
             });
 
             if (data?.campaign) {
                 await notifyExtensionSelectCampaign(data.campaign);
+                window.dispatchEvent(
+                    new CustomEvent('toufuleads:campaign-created', { detail: data.campaign }),
+                );
+                if (typeof onCreated === 'function') {
+                    onCreated(data.campaign);
+                }
             }
 
             if (mapsTab && !mapsTab.closed) {
@@ -126,6 +145,15 @@ export default function NewDatabaseModal({ open, onClose }) {
 
             setSubmitting(false);
             onClose();
+
+            if (stayOnDiscover) {
+                router.reload({
+                    only: ['campaigns', 'workspace'],
+                    preserveState: true,
+                    preserveScroll: true,
+                });
+                return;
+            }
 
             if (data?.redirect_url) {
                 router.visit(data.redirect_url);
@@ -177,7 +205,7 @@ export default function NewDatabaseModal({ open, onClose }) {
                 <form
                     onSubmit={(e) => {
                         e.preventDefault();
-                        handleSubmit(true);
+                        handleSubmit(!isMobileDevice);
                     }}
                     className="mt-5 space-y-3.5"
                 >
@@ -236,28 +264,76 @@ export default function NewDatabaseModal({ open, onClose }) {
                         />
                     </div>
 
+                    <div className="space-y-2 border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
+                        <label
+                            htmlFor="db-offer-niche"
+                            className="block text-xs font-medium text-[#5B5B5B] dark:text-[#A1A1AA]"
+                        >
+                            {t.newDbModal.offerNicheLabel}
+                        </label>
+                        <input
+                            id="db-offer-niche"
+                            type="text"
+                            value={offerNiche}
+                            onChange={(e) => setOfferNiche(e.target.value)}
+                            placeholder={
+                                isId
+                                    ? 'cth. Jasa Web, Endorse Kreator, Riset Dosen...'
+                                    : 'e.g. Web Design, Creator Collab, B2B Services...'
+                            }
+                            className={inputClasses}
+                        />
+                        <input
+                            type="text"
+                            value={offerContext}
+                            onChange={(e) => setOfferContext(e.target.value)}
+                            placeholder={t.newDbModal.offerContextPlaceholder}
+                            className={inputClasses}
+                        />
+                    </div>
+
                     {error && <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
 
                     <div className="pt-2 space-y-2">
-                        <button
-                            type="submit"
-                            disabled={submitting}
-                            className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#191919] px-5 text-xs font-medium text-white shadow-[0_10px_24px_rgba(0,0,0,0.14)] transition-all hover:bg-[#262626] dark:bg-[#F4F4F2] dark:text-[#111214] dark:hover:bg-white disabled:opacity-50 cursor-pointer"
-                        >
-                            <span>
-                                {submitting ? t.common.creating : t.newDbModal.submitOpenMaps}
-                            </span>
-                            <ExternalLink className="h-3.5 w-3.5 text-zinc-300 dark:text-zinc-500" />
-                        </button>
+                        {isMobileDevice ? (
+                            <>
+                                <button
+                                    type="submit"
+                                    disabled={submitting}
+                                    className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#191919] px-5 text-xs font-medium text-white shadow-[0_10px_24px_rgba(0,0,0,0.14)] transition-all hover:bg-[#262626] dark:bg-[#F4F4F2] dark:text-[#111214] dark:hover:bg-white disabled:opacity-50 cursor-pointer"
+                                >
+                                    <span>
+                                        {submitting ? t.common.creating : t.newDbModal.submitMobile}
+                                    </span>
+                                </button>
+                                <p className="flex items-start gap-2 rounded-2xl border border-black/[0.06] bg-[#FAFAFA] px-3 py-2 text-[11px] leading-relaxed text-[#6B6B66] dark:border-white/[0.08] dark:bg-[#111214] dark:text-[#A1A1AA]">
+                                    <Laptop className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8D8D8D]" />
+                                    <span>{t.newDbModal.mobileHint}</span>
+                                </p>
+                            </>
+                        ) : (
+                            <>
+                                <button
+                                    type="submit"
+                                    disabled={submitting}
+                                    className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#191919] px-5 text-xs font-medium text-white shadow-[0_10px_24px_rgba(0,0,0,0.14)] transition-all hover:bg-[#262626] dark:bg-[#F4F4F2] dark:text-[#111214] dark:hover:bg-white disabled:opacity-50 cursor-pointer"
+                                >
+                                    <span>
+                                        {submitting ? t.common.creating : t.newDbModal.submitOpenMaps}
+                                    </span>
+                                    <ExternalLink className="h-3.5 w-3.5 text-zinc-300 dark:text-zinc-500" />
+                                </button>
 
-                        <button
-                            type="button"
-                            disabled={submitting}
-                            onClick={() => handleSubmit(false)}
-                            className="flex h-9 w-full items-center justify-center rounded-full text-xs text-[#6B6B66] hover:text-[#191919] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F2] disabled:opacity-50 transition-colors cursor-pointer"
-                        >
-                            {t.newDbModal.submitEmpty}
-                        </button>
+                                <button
+                                    type="button"
+                                    disabled={submitting}
+                                    onClick={() => handleSubmit(false)}
+                                    className="flex h-9 w-full items-center justify-center rounded-full text-xs text-[#6B6B66] hover:text-[#191919] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F2] disabled:opacity-50 transition-colors cursor-pointer"
+                                >
+                                    {t.newDbModal.submitEmpty}
+                                </button>
+                            </>
+                        )}
                     </div>
                 </form>
             </div>

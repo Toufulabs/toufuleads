@@ -50,6 +50,10 @@ class WebsiteClassifier
             return self::TYPE_NONE;
         }
 
+        if (preg_match('/^[a-z][a-z0-9+\-.]*:/i', $trimmed) && ! preg_match('/^https?:\/\//i', $trimmed)) {
+            return self::TYPE_NONE;
+        }
+
         $candidate = preg_match('/^https?:\/\//i', $trimmed) ? $trimmed : 'https://'.$trimmed;
         $host = parse_url($candidate, PHP_URL_HOST);
 

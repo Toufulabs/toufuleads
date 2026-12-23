@@ -87,7 +87,7 @@ class DiscoverAiTest extends TestCase
             ->assertJsonPath('ok', false)
             ->assertJsonPath(
                 'message',
-                'Hubungkan API Key Google AI Studio di Settings terlebih dahulu.'
+                'Hubungkan API Key AI (Gemini, OpenAI, Claude, dll.) di Settings terlebih dahulu.'
             );
     }
 
@@ -933,6 +933,46 @@ class DiscoverAiTest extends TestCase
         $this->assertSame('ai:web:artikel-kuliner-bandung', $items[0]['place_id']);
     }
 
+    public function test_extract_leads_ignores_instagram_post_p_and_reel_slugs_as_handle(): void
+    {
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response($this->geminiResponse([
+                'leads' => [
+                    [
+                        'name' => 'Syifa Nailul Muna Aljam',
+                        'phone_raw' => null,
+                        'source_type' => 'ai_web_search',
+                        'entity_type' => 'creator',
+                        'meta' => [
+                            'handle' => null,
+                            'platform' => 'instagram',
+                            'source_url' => 'https://www.instagram.com/p/DAbc123xyz/',
+                            'ai_score' => 70,
+                        ],
+                    ],
+                ],
+            ]), 200),
+        ]);
+
+        $user = User::factory()->create();
+        $service = new AiDiscoveryService($user);
+
+        $items = $service->extractLeads(
+            'dosen upi cibiru',
+            'creator',
+            [[
+                'title' => 'Syifa Nailul Muna Aljam',
+                'link' => 'https://www.instagram.com/p/DAbc123xyz/',
+                'snippet' => 'Postingan UPI',
+            ]],
+            'gem-key'
+        );
+
+        $this->assertCount(1, $items);
+        $this->assertNull($items[0]['meta']['handle']);
+        $this->assertSame('ai:instagram:syifa-nailul-muna-aljam', $items[0]['place_id']);
+    }
+
     public function test_save_populates_website_from_source_url_and_exports_ai_contact_fields(): void
     {
         $user = User::factory()->create();
@@ -1196,5 +1236,301 @@ HTML;
             ->assertJsonPath('mode', 'ai_results')
             ->assertJsonPath('items.0.name', 'Dr. Andi Dosen')
             ->assertJsonPath('items.0.phone_wa', '6281344445555');
+    }
+
+    public function test_prepare_google_query_requires_authentication(): void
+    {
+        $this->postJson('/discover/prepare-google-query', [
+            'prompt' => 'podcaster teknologi indonesia',
+        ])->assertUnauthorized();
+    }
+
+    public function test_prepare_google_query_uses_gemini_and_caches_result(): void
+    {
+        $user = User::factory()->create();
+        UserAiSetting::create([
+            'user_id' => $user->id,
+            'gemini_api_key' => 'gem-key',
+        ]);
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'google_query' => '("podcaster teknologi" OR "tech podcast") (site:instagram.com OR site:linktr.ee OR site:youtube.com) (kontak OR "wa.me" OR email) -site:kompas.com',
+                                'entity_type' => 'creator',
+                            ]),
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $this->actingAs($user)
+            ->postJson('/discover/prepare-google-query', [
+                'prompt' => 'podcaster teknologi indonesia',
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('used_ai', true)
+            ->assertJsonPath('entity_type', 'creator')
+            ->assertJsonPath('google_query', '("podcaster teknologi" OR "tech podcast") (site:instagram.com OR site:linktr.ee OR site:youtube.com) (kontak OR "wa.me" OR email) -site:kompas.com');
+
+        // Second identical request should hit the 60-minute cache without calling Gemini again.
+        $this->actingAs($user)
+            ->postJson('/discover/prepare-google-query', [
+                'prompt' => '  podcaster teknologi indonesia  ',
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('used_ai', true)
+            ->assertJsonPath('entity_type', 'creator');
+
+        Http::assertSentCount(1);
+    }
+
+    public function test_prepare_google_query_falls_back_gracefully_and_preserves_manual_operators(): void
+    {
+        $user = User::factory()->create();
+
+        // 1) Missing Gemini key -> instant neutral contact fallback
+        $this->actingAs($user)
+            ->postJson('/discover/prepare-google-query', [
+                'prompt' => 'arsitek bandung',
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('used_ai', false)
+            ->assertJsonPath('entity_type', 'auto')
+            ->assertJsonPath('google_query', 'arsitek bandung (kontak OR whatsapp OR "wa.me" OR email OR "gmail.com" OR linktr.ee) -site:kompas.com -site:tribunnews.com');
+
+        // 2) Gemini 503 outage -> still returns 200 neutral fallback
+        UserAiSetting::create([
+            'user_id' => $user->id,
+            'gemini_api_key' => 'gem-key',
+        ]);
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'error' => ['message' => 'This model is currently experiencing high demand'],
+            ], 503),
+        ]);
+
+        $this->actingAs($user)
+            ->postJson('/discover/prepare-google-query', [
+                'prompt' => 'eo wedding jakarta',
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('used_ai', false)
+            ->assertJsonPath('entity_type', 'auto')
+            ->assertJsonPath('google_query', 'eo wedding jakarta (kontak OR whatsapp OR "wa.me" OR email OR "gmail.com" OR linktr.ee) -site:kompas.com -site:tribunnews.com');
+
+        // 3) Manual Google operator -> pass through untouched without calling Gemini
+        Http::fake();
+
+        $this->actingAs($user)
+            ->postJson('/discover/prepare-google-query', [
+                'prompt' => 'site:linktr.ee video editor',
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('used_ai', false)
+            ->assertJsonPath('entity_type', 'auto')
+            ->assertJsonPath('google_query', 'site:linktr.ee video editor');
+
+        Http::assertNothingSent();
+    }
+
+    public function test_discover_builds_four_dynamic_suggestions_from_historical_memory(): void
+    {
+        $user = User::factory()->create();
+
+        // 1) User searches "dosen upi cibiru" -> API immediately returns 4 related academic + default chips
+        $prepResp = $this->actingAs($user)
+            ->postJson('/discover/prepare-google-query', [
+                'prompt' => 'dosen upi cibiru',
+            ])
+            ->assertOk();
+
+        $prepSuggestions = $prepResp->json('suggestions');
+        $this->assertCount(4, $prepSuggestions);
+        $this->assertStringContainsString('UPI', $prepSuggestions[0]['label']);
+
+        // 2) User also has a Video Editor campaign in DB -> GET /discover merges both topics into 4 related pills
+        Campaign::create([
+            'user_id' => $user->id,
+            'name' => 'Video Editors',
+            'keyword' => 'video editor',
+            'location' => 'Bandung',
+            'mode' => Campaign::MODE_KOL_CREATOR,
+            'status' => 'active',
+        ]);
+
+        $this->actingAs($user)
+            ->get('/discover')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Discover/Index')
+                ->has('suggestions', 4)
+                ->where('suggestions.0.source', 'web_social')
+                ->where('suggestions.2.source', 'google_search')
+            );
+    }
+
+    public function test_discover_auto_supports_anthropic_claude_and_brave_search(): void
+    {
+        $user = User::factory()->create();
+
+        UserAiSetting::create([
+            'user_id' => $user->id,
+            'ai_provider' => 'anthropic',
+            'ai_model' => 'claude-3-5-haiku-latest',
+            'ai_api_key' => 'sk-ant-live-key',
+            'web_search_provider' => 'brave',
+            'web_search_api_key' => 'brave-live-key',
+        ]);
+
+        Http::fake([
+            'api.anthropic.com/*' => Http::sequence()
+                ->push([
+                    'content' => [[
+                        'text' => json_encode([
+                            'intent' => 'creator_kol',
+                            'recommended_source' => 'ai_web_search',
+                            'target_entity' => 'creator',
+                            'search_queries' => ['video editor jakarta instagram whatsapp'],
+                        ]),
+                    ]],
+                ], 200)
+                ->push([
+                    'content' => [[
+                        'text' => json_encode([
+                            'leads' => [
+                                [
+                                    'name' => 'Raka Visual Studio',
+                                    'phone_raw' => '0812-3456-7890',
+                                    'source_type' => 'ai_web_search',
+                                    'entity_type' => 'creator',
+                                    'notes' => 'Commercial reels & editing Jakarta',
+                                    'meta' => [
+                                        'handle' => '@rakavisual',
+                                        'platform' => 'instagram',
+                                        'source_url' => 'https://instagram.com/rakavisual',
+                                    ],
+                                ],
+                            ],
+                        ]),
+                    ]],
+                ], 200),
+            'api.search.brave.com/*' => Http::response([
+                'web' => [
+                    'results' => [
+                        [
+                            'title' => 'Raka Visual Studio (@rakavisual)',
+                            'url' => 'https://instagram.com/rakavisual',
+                            'description' => 'Video editor Jakarta WA 081234567890',
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $this->actingAs($user)
+            ->postJson('/discover/search', [
+                'prompt' => 'video editor di Jakarta',
+                'source' => 'auto',
+            ])
+            ->assertOk()
+            ->assertJsonPath('mode', 'ai_results')
+            ->assertJsonCount(1, 'items')
+            ->assertJsonPath('items.0.name', 'Raka Visual Studio')
+            ->assertJsonPath('items.0.phone_wa', '6281234567890');
+
+        Http::assertSent(fn ($request) => $request->url() === 'https://api.anthropic.com/v1/messages'
+            && $request->hasHeader('x-api-key', 'sk-ant-live-key'));
+
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'api.search.brave.com/res/v1/web/search')
+            && $request->hasHeader('X-Subscription-Token', 'brave-live-key'));
+    }
+
+    public function test_discover_auto_supports_openai_compatible_and_exa_custom_search(): void
+    {
+        $user = User::factory()->create();
+
+        UserAiSetting::create([
+            'user_id' => $user->id,
+            'ai_provider' => 'openrouter',
+            'ai_model' => 'openai/gpt-4o-mini',
+            'ai_api_key' => 'sk-or-live-key',
+            'web_search_provider' => 'exa',
+            'web_search_api_key' => 'exa-live-key',
+        ]);
+
+        Http::fake([
+            'openrouter.ai/*' => Http::sequence()
+                ->push([
+                    'choices' => [[
+                        'message' => [
+                            'content' => json_encode([
+                                'intent' => 'agency_b2b',
+                                'recommended_source' => 'ai_web_search',
+                                'target_entity' => 'business',
+                                'search_queries' => ['digital marketing agency bandung whatsapp'],
+                            ]),
+                        ],
+                    ]],
+                ], 200)
+                ->push([
+                    'choices' => [[
+                        'message' => [
+                            'content' => json_encode([
+                                'leads' => [
+                                    [
+                                        'name' => 'Sora Creative Agency',
+                                        'phone_raw' => '0819-8765-4321',
+                                        'source_type' => 'ai_web_search',
+                                        'entity_type' => 'business',
+                                        'notes' => 'B2B growth agency Bandung',
+                                        'meta' => [
+                                            'website' => 'https://soracreative.id',
+                                            'platform' => 'web',
+                                            'source_url' => 'https://soracreative.id',
+                                        ],
+                                    ],
+                                ],
+                            ]),
+                        ],
+                    ]],
+                ], 200),
+            'api.exa.ai/*' => Http::response([
+                'results' => [
+                    [
+                        'title' => 'Sora Creative Agency Bandung',
+                        'url' => 'https://soracreative.id',
+                        'text' => 'Digital marketing agency Bandung WA 081987654321',
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $this->actingAs($user)
+            ->postJson('/discover/search', [
+                'prompt' => 'digital marketing agency di Bandung',
+                'source' => 'auto',
+            ])
+            ->assertOk()
+            ->assertJsonPath('mode', 'ai_results')
+            ->assertJsonCount(1, 'items')
+            ->assertJsonPath('items.0.name', 'Sora Creative Agency')
+            ->assertJsonPath('items.0.phone_wa', '6281987654321');
+
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'openrouter.ai/api/v1/chat/completions')
+            && $request->hasHeader('Authorization', 'Bearer sk-or-live-key'));
+
+        Http::assertSent(fn ($request) => $request->url() === 'https://api.exa.ai/search'
+            && $request->hasHeader('x-api-key', 'exa-live-key'));
     }
 }

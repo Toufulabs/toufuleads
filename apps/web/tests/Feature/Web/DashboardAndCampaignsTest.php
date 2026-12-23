@@ -36,7 +36,7 @@ class DashboardAndCampaignsTest extends TestCase
             'email' => 'siti@example.com',
             'password' => 'password123',
             'password_confirmation' => 'password123',
-        ])->assertRedirect('/discover');
+        ])->assertRedirect('/onboarding');
 
         $this->assertAuthenticated();
 
@@ -581,6 +581,68 @@ class DashboardAndCampaignsTest extends TestCase
         $pdfBytes = $pdfResp->getContent();
         $this->assertStringStartsWith('%PDF-', $pdfBytes);
         $this->assertStringContainsString('wa.me/6281211112222', $pdfBytes);
+    }
+
+    public function test_ai_search_export_adapts_pdf_columns_and_streams_json_and_csv_fields(): void
+    {
+        $user = User::factory()->create();
+        $aiCampaign = Campaign::create([
+            'user_id' => $user->id,
+            'name' => 'Video Editors',
+            'mode' => Campaign::MODE_KOL_CREATOR,
+            'status' => 'active',
+        ]);
+
+        Lead::create([
+            'user_id' => $user->id,
+            'campaign_id' => $aiCampaign->id,
+            'place_id' => 'ai:web:hanif',
+            'source_type' => Lead::SOURCE_AI_WEB_SEARCH,
+            'entity_type' => Lead::ENTITY_CREATOR,
+            'name' => 'Hanif Alim',
+            'category' => 'Video Editor',
+            'phone_raw' => '081953676263',
+            'phone_wa' => '6281953676263',
+            'website' => 'https://linktr.ee/hanif.alim',
+            'status' => 'cold',
+            'meta' => [
+                'email' => 'hanif@studio.id',
+                'platform' => 'linktree',
+                'handle' => 'hanif.alim',
+                'company_or_org' => 'Alterra Indonesia',
+                'source_url' => 'https://instagram.com/hanif.alim',
+            ],
+        ]);
+
+        // JSON streams via chunk() with source_type and company_or_org
+        $jsonResp = $this->actingAs($user)
+            ->get("/dashboard/export?format=json&campaign_ids={$aiCampaign->id}")
+            ->assertOk();
+        $decoded = json_decode($jsonResp->streamedContent(), true);
+        $this->assertSame(1, $decoded['total']);
+        $this->assertSame(Lead::SOURCE_AI_WEB_SEARCH, $decoded['leads'][0]['source_type']);
+        $this->assertSame('Alterra Indonesia', $decoded['leads'][0]['company_or_org']);
+        $this->assertSame('hanif@studio.id', $decoded['leads'][0]['email']);
+
+        // CSV includes WhatsApp (not WhatsApp (628)), Source Type, and Brand / Org
+        $csv = $this->actingAs($user)
+            ->get("/dashboard/export?format=csv&campaign_ids={$aiCampaign->id}")
+            ->assertOk()
+            ->streamedContent();
+        $this->assertStringContainsString('WhatsApp', $csv);
+        $this->assertStringNotContainsString('WhatsApp (628)', $csv);
+        $this->assertStringContainsString('Source Type', $csv);
+        $this->assertStringContainsString('Brand / Org', $csv);
+        $this->assertStringContainsString('Alterra Indonesia', $csv);
+
+        // PDF adapts to AI/Search leads (includes WA + mailto + distinct source links)
+        $pdfBytes = $this->actingAs($user)
+            ->get("/dashboard/export?format=pdf&locale=id&campaign_ids={$aiCampaign->id}")
+            ->assertOk()
+            ->getContent();
+        $this->assertStringStartsWith('%PDF-', $pdfBytes);
+        $this->assertStringContainsString('wa.me/6281953676263', $pdfBytes);
+        $this->assertStringContainsString('mailto:hanif@studio.id', $pdfBytes);
     }
 
     public function test_creating_database_as_json_returns_campaign_id_for_extension_sync(): void

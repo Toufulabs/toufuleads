@@ -43,13 +43,13 @@ class WaTemplate extends Model
     {
         return [
             [
-                'name' => 'B2B Offer',
-                'body' => 'Halo {name}, perkenalkan saya dari tim kemitraan kami. Kami melihat bisnis {category} Anda di Google Maps memiliki reputasi sangat baik. Apakah berkenan kami kirimkan info kerjasama singkat?',
+                'name' => 'Penawaran Jasa / B2B',
+                'body' => 'Halo {name}, izin perkenalan singkat. Saya lihat profil {category} Anda di {location} sangat potensial. Boleh saya kirimkan info singkat kerja sama yang mungkin relevan?',
                 'is_default' => true,
             ],
             [
-                'name' => 'Direct Pitch',
-                'body' => 'Halo {name}, izin menghubungi terkait kebutuhan produk/layanan untuk bisnis {category} Anda di area {location}. Boleh saya kirim katalog atau detail singkatnya via WhatsApp?',
+                'name' => 'Kolaborasi / Kreator',
+                'body' => 'Halo kak {name}, saya lihat konten/karya {category} Anda menarik sekali. Apakah saat ini terbuka untuk diskusi kolaborasi atau penawaran proyek singkat?',
                 'is_default' => false,
             ],
             [

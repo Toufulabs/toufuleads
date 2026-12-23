@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePage } from '@inertiajs/react';
 import axios from 'axios';
 import { Check, Download, FileSpreadsheet, FileText, Braces, Table2, X } from 'lucide-react';
@@ -24,9 +24,18 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
     const [selectedCampaignIds, setSelectedCampaignIds] = useState([]);
     const [format, setFormat] = useState('pdf');
     const [stage, setStage] = useState('all');
-    const [waOnly, setWaOnly] = useState(false);
+    const [waFilterMode, setWaFilterMode] = useState('all'); // 'all' | 'ready' | 'missing'
     const [previewCount, setPreviewCount] = useState(null);
     const [loadingCount, setLoadingCount] = useState(false);
+    const closeTimerRef = useRef(null);
+
+    useEffect(() => {
+        return () => {
+            if (closeTimerRef.current) {
+                clearTimeout(closeTimerRef.current);
+            }
+        };
+    }, []);
 
     useEffect(() => {
         if (!open) return;
@@ -39,9 +48,13 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
                 ? initialFilters.status
                 : 'all',
         );
-        setWaOnly(
-            initialFilters.wa_filter === 'ready' || Boolean(initialFilters.wa_only),
-        );
+        if (initialFilters.wa_only || initialFilters.wa_filter === 'ready') {
+            setWaFilterMode('ready');
+        } else if (initialFilters.wa_filter === 'missing') {
+            setWaFilterMode('missing');
+        } else {
+            setWaFilterMode('all');
+        }
     }, [open, initialFilters.campaign_id, initialFilters.status, initialFilters.wa_filter, initialFilters.wa_only]);
 
     useEffect(() => {
@@ -53,6 +66,8 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [open, onClose]);
 
+    const waOnly = waFilterMode === 'ready';
+
     const queryParams = useMemo(() => {
         const params = new URLSearchParams();
         if (selectedCampaignIds.length > 0) {
@@ -61,8 +76,8 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
         if (stage !== 'all') {
             params.set('status', stage);
         }
-        if (waOnly) {
-            params.set('wa_filter', 'ready');
+        if (waFilterMode !== 'all') {
+            params.set('wa_filter', waFilterMode);
         }
         if (initialFilters.website_filter && initialFilters.website_filter !== 'all') {
             params.set('website_filter', initialFilters.website_filter);
@@ -80,7 +95,7 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
     }, [
         selectedCampaignIds,
         stage,
-        waOnly,
+        waFilterMode,
         initialFilters.website_filter,
         initialFilters.follow_up,
         initialFilters.search,
@@ -316,7 +331,7 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
 
                         <button
                             type="button"
-                            onClick={() => setWaOnly((prev) => !prev)}
+                            onClick={() => setWaFilterMode((prev) => (prev === 'ready' ? 'all' : 'ready'))}
                             className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] transition-colors cursor-pointer ${
                                 waOnly
                                     ? 'border-emerald-200 bg-emerald-50 font-medium text-emerald-800 dark:border-emerald-500/35 dark:bg-emerald-950/50 dark:text-emerald-300'
@@ -347,11 +362,16 @@ export default function ExportModal({ open, onClose, initialFilters = {} }) {
 
                         <a
                             href={downloadUrl}
-                            onClick={() => {
-                                setTimeout(() => onClose(), 250);
+                            onClick={(e) => {
+                                if (loadingCount || !previewCount) {
+                                    e.preventDefault();
+                                    return;
+                                }
+                                closeTimerRef.current = setTimeout(() => onClose(), 250);
                             }}
+                            aria-disabled={loadingCount || !previewCount}
                             className={`inline-flex h-10 items-center gap-1.5 rounded-full bg-[#191919] px-5 text-xs font-medium text-white shadow-[0_8px_20px_rgba(0,0,0,0.14)] transition-colors hover:bg-[#262626] dark:bg-[#F4F4F2] dark:text-[#111214] dark:hover:bg-white ${
-                                previewCount === 0 ? 'pointer-events-none opacity-40' : ''
+                                loadingCount || !previewCount ? 'pointer-events-none opacity-40' : ''
                             }`}
                         >
                             <Download className="h-3.5 w-3.5" />

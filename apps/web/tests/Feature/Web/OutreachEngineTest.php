@@ -5,8 +5,10 @@ namespace Tests\Feature\Web;
 use App\Models\Campaign;
 use App\Models\Lead;
 use App\Models\User;
+use App\Models\UserAiSetting;
 use App\Models\WaTemplate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -260,7 +262,7 @@ class OutreachEngineTest extends TestCase
                 ->where('workspace.totalCount', 2)
                 ->where('workspace.waCount', 2)
                 ->where('workspace.campaigns.0.leads_count', 2)
-                ->where('waTemplates.0.name', 'B2B Offer')
+                ->where('waTemplates.0.name', 'Penawaran Jasa / B2B')
             );
 
         $this->actingAs($user)
@@ -274,5 +276,222 @@ class OutreachEngineTest extends TestCase
 
         $created = Campaign::where('name', 'Klinik Gigi · Surabaya')->firstOrFail();
         $this->assertSame('klinik gigi', $created->keyword);
+    }
+
+    public function test_user_can_save_default_offer_profile_and_lock_per_database_niche_and_template(): void
+    {
+        $user = User::factory()->create();
+        $otherUser = User::factory()->create();
+
+        $this->actingAs($user)
+            ->post('/settings/ai', [
+                'default_offer_profile' => 'Saya Web Developer penyedia sistem booking UMKM.',
+            ])
+            ->assertRedirect('/settings/ai');
+
+        $this->assertSame(
+            'Saya Web Developer penyedia sistem booking UMKM.',
+            $user->fresh()->aiSetting->default_offer_profile,
+        );
+
+        $otherTpl = WaTemplate::create([
+            'user_id' => $otherUser->id,
+            'name' => 'Other User Tpl',
+            'body' => 'Halo {name}',
+            'is_default' => true,
+        ]);
+
+        $tpl = WaTemplate::create([
+            'user_id' => $user->id,
+            'name' => 'Template Vlogger',
+            'body' => 'Halo kak {name}, yuk collab konten {category}!',
+            'is_default' => false,
+        ]);
+
+        $campaign = Campaign::create([
+            'user_id' => $user->id,
+            'name' => 'Food Vlogger Bandung',
+            'keyword' => 'food vlogger',
+            'location' => 'Bandung',
+        ]);
+
+        // Cross-tenant template locking must be rejected
+        $this->actingAs($user)
+            ->from('/campaigns')
+            ->patch("/campaigns/{$campaign->id}", [
+                'default_wa_template_id' => $otherTpl->id,
+            ])
+            ->assertSessionHasErrors('default_wa_template_id');
+
+        $this->actingAs($user)
+            ->patch("/campaigns/{$campaign->id}", [
+                'offer_niche' => 'KOL & Endorsement',
+                'offer_context' => 'Kerjasama review menu kafe baru',
+                'default_wa_template_id' => $tpl->id,
+            ])
+            ->assertRedirect();
+
+        $campaign->refresh();
+        $this->assertSame('KOL & Endorsement', $campaign->offer_niche);
+        $this->assertSame('Kerjasama review menu kafe baru', $campaign->offer_context);
+        $this->assertSame($tpl->id, $campaign->default_wa_template_id);
+
+        Lead::create([
+            'user_id' => $user->id,
+            'campaign_id' => $campaign->id,
+            'place_id' => 'vlogger-1',
+            'name' => 'Rasa Bandung',
+            'phone_wa' => '6281122334455',
+            'status' => 'cold',
+        ]);
+
+        $this->actingAs($user)
+            ->get("/dashboard?campaign_id={$campaign->id}")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('default_offer_profile', 'Saya Web Developer penyedia sistem booking UMKM.')
+                ->where('campaigns.0.offer_niche', 'KOL & Endorsement')
+                ->where('campaigns.0.default_wa_template_id', $tpl->id)
+                ->where('leads.data.0.campaign.default_wa_template_id', $tpl->id)
+            );
+    }
+
+    public function test_generate_campaign_template_uses_ai_and_falls_back_gracefully(): void
+    {
+        $user = User::factory()->create();
+        $otherUser = User::factory()->create();
+
+        $campaign = Campaign::create([
+            'user_id' => $user->id,
+            'name' => 'Klinik Gigi Jakarta',
+            'keyword' => 'klinik gigi',
+            'location' => 'Jakarta',
+        ]);
+
+        $this->actingAs($otherUser)
+            ->postJson("/campaigns/{$campaign->id}/generate-template")
+            ->assertForbidden();
+
+        // 1) Without AI key -> clean deterministic template created & locked
+        config(['services.gemini.api_key' => null]);
+
+        $fallbackResp = $this->actingAs($user)
+            ->postJson("/campaigns/{$campaign->id}/generate-template", [
+                'offer_niche' => 'Jasa Website Klinik',
+                'offer_context' => 'sistem booking pasien via WhatsApp',
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('used_ai', false)
+            ->assertJsonPath('fallback_reason', 'no_ai_key');
+
+        $fallbackTplId = $fallbackResp->json('template.id');
+        $this->assertNotNull($fallbackTplId);
+        $this->assertSame($fallbackTplId, $campaign->fresh()->default_wa_template_id);
+        $this->assertStringContainsString('{name}', (string) $fallbackResp->json('template.body'));
+
+        // 2) With AI key -> uses AI JSON response and updates lock
+        UserAiSetting::create([
+            'user_id' => $user->id,
+            'ai_provider' => UserAiSetting::PROVIDER_GEMINI,
+            'gemini_api_key' => 'gem-outreach-key',
+        ]);
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'name' => 'Booking Web Klinik',
+                                'body' => 'Halo tim {name}, saya lihat klinik {category} Anda di {location} punya review bagus. Apakah berkenan kami bantu sistem booking WhatsApp otomatis?',
+                            ]),
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $aiResp = $this->actingAs($user)
+            ->postJson("/campaigns/{$campaign->id}/generate-template", [
+                'offer_niche' => 'Jasa Website Klinik',
+                'offer_context' => 'sistem booking pasien via WhatsApp',
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('used_ai', true)
+            ->assertJsonPath('template.name', 'Booking Web Klinik');
+
+        $this->assertSame($aiResp->json('template.id'), $campaign->fresh()->default_wa_template_id);
+    }
+
+    public function test_generate_lead_pitch_personalizes_with_ai_and_falls_back_without_key(): void
+    {
+        $user = User::factory()->create();
+        $otherUser = User::factory()->create();
+
+        $campaign = Campaign::create([
+            'user_id' => $user->id,
+            'name' => 'Video Editors',
+            'offer_niche' => 'Rekrutmen Freelance Video Editor',
+            'offer_context' => 'proyek editing reels rutin bulanan',
+        ]);
+
+        $lead = Lead::create([
+            'user_id' => $user->id,
+            'campaign_id' => $campaign->id,
+            'place_id' => 'pitch-lead-1',
+            'name' => 'Raka Visual',
+            'category' => 'Video Editor',
+            'entity_type' => 'creator',
+            'phone_wa' => '6281234567890',
+            'notes' => 'Specialist Adobe Premiere & CapCut Jakarta',
+            'meta' => ['platform' => 'instagram', 'handle' => 'rakavisual'],
+        ]);
+
+        $this->actingAs($otherUser)
+            ->postJson("/leads/{$lead->id}/generate-pitch")
+            ->assertForbidden();
+
+        // 1) Deterministic fallback when no AI key exists
+        config(['services.gemini.api_key' => null]);
+
+        $this->actingAs($user)
+            ->postJson("/leads/{$lead->id}/generate-pitch")
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('used_ai', false)
+            ->assertJsonPath('fallback_reason', 'no_ai_key');
+
+        // 2) AI-personalized pitch with configured provider
+        UserAiSetting::create([
+            'user_id' => $user->id,
+            'ai_provider' => UserAiSetting::PROVIDER_GEMINI,
+            'gemini_api_key' => 'gem-pitch-key',
+        ]);
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'message' => 'Halo kak Raka Visual, saya lihat portofolio editing Reels Anda rapi sekali. Kebetulan kami sedang cari partner untuk proyek editing reels rutin bulanan, apakah terbuka ngobrol sebentar?',
+                            ]),
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $this->actingAs($user)
+            ->postJson("/leads/{$lead->id}/generate-pitch")
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('used_ai', true)
+            ->assertJsonPath(
+                'message',
+                'Halo kak Raka Visual, saya lihat portofolio editing Reels Anda rapi sekali. Kebetulan kami sedang cari partner untuk proyek editing reels rutin bulanan, apakah terbuka ngobrol sebentar?',
+            );
     }
 }

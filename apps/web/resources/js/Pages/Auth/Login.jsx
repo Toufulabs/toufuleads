@@ -3,7 +3,7 @@ import AuthLayout from '../../Layouts/AuthLayout';
 import { useLocale } from '../../i18n/LocaleContext';
 
 const inputClasses =
-    'w-full rounded-2xl border border-black/[0.08] bg-[#F8F8F8] px-4 py-3 text-sm text-[#191919] placeholder:text-[#8D8D8D] transition-colors focus:border-black/25 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:placeholder:text-[#71717A] dark:focus:border-white/25 dark:focus:bg-[#1E1F23]';
+    'w-full rounded-2xl border border-black/[0.08] bg-[#F8F8F8] px-4 py-3 text-base sm:text-sm text-[#191919] placeholder:text-[#8D8D8D] transition-colors focus:border-black/25 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:placeholder:text-[#71717A] dark:focus:border-white/25 dark:focus:bg-[#1E1F23]';
 
 export default function Login() {
     const { t } = useLocale();
