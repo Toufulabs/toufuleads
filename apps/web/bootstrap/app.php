@@ -23,6 +23,16 @@ $appBuilder = Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions) {
         $exceptions->respond(function (Response $response, Throwable $exception, Request $request) {
+            if ($response->getStatusCode() >= 500) {
+                error_log(sprintf(
+                    '[ToufuLeads 500] %s: %s in %s:%d',
+                    $exception::class,
+                    $exception->getMessage(),
+                    $exception->getFile(),
+                    $exception->getLine()
+                ));
+            }
+
             if ($request->expectsJson() || $request->is('api/*')) {
                 return $response;
             }
