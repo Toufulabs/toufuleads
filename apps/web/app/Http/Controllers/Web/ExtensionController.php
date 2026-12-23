@@ -20,7 +20,7 @@ class ExtensionController extends Controller
     public function index(): Response
     {
         $manifestPath = base_path('../extension/manifest.json');
-        $version = '0.1.1';
+        $version = '0.2.0';
 
         if (is_file($manifestPath)) {
             $decoded = json_decode((string) file_get_contents($manifestPath), true);

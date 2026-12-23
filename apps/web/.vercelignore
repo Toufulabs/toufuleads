@@ -1,0 +1,10 @@
+/vendor
+/node_modules
+/.phpunit.cache
+/storage/*.key
+/storage/logs/*
+/database/*.sqlite
+.env
+.env.backup
+.env.production
+.phpunit.result.cache

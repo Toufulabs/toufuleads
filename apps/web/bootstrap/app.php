@@ -8,7 +8,7 @@ use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response;
 
-return Application::configure(basePath: dirname(__DIR__))
+$appBuilder = Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
         api: __DIR__.'/../routes/api.php',
@@ -16,6 +16,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
+        $middleware->trustProxies(at: '*');
         $middleware->web(append: [
             HandleInertiaRequests::class,
         ]);
@@ -39,4 +40,27 @@ return Application::configure(basePath: dirname(__DIR__))
 
             return $response;
         });
-    })->create();
+    });
+
+$app = $appBuilder->create();
+
+// Redirect Laravel writable storage to /tmp on Vercel read-only serverless filesystem.
+if (getenv('VERCEL') || isset($_ENV['VERCEL']) || isset($_SERVER['VERCEL'])) {
+    $vercelStorage = '/tmp/storage';
+    foreach ([
+        $vercelStorage.'/app/private',
+        $vercelStorage.'/app/public',
+        $vercelStorage.'/framework/cache/data',
+        $vercelStorage.'/framework/sessions',
+        $vercelStorage.'/framework/views',
+        $vercelStorage.'/fonts',
+        $vercelStorage.'/logs',
+    ] as $dir) {
+        if (! is_dir($dir)) {
+            @mkdir($dir, 0755, true);
+        }
+    }
+    $app->useStoragePath($vercelStorage);
+}
+
+return $app;
