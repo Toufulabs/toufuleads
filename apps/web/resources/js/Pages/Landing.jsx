@@ -616,34 +616,41 @@ export default function Landing() {
                 </div>
             </section>
 
-            {/* Section 3: Core Workflow Bento Grid */}
+            {/* Section 3: Editorial Workflow Index */}
             <section id="features" className="px-4 py-16 sm:px-8 sm:py-24">
                 <div className="mx-auto max-w-5xl">
-                    <div className="mx-auto max-w-2xl text-center">
+                    <div className="flex flex-col gap-4 pb-10 sm:flex-row sm:items-end sm:justify-between sm:pb-12">
                         <h2 className="font-serif text-[clamp(30px,4vw,48px)] font-normal leading-[1.06] tracking-[-0.02em] text-[#191919] dark:text-[#F4F4F2]">
                             <span className="block">{t.landing.featuresTitle[0]}</span>
-                            <span className="block text-[#8D8D8D] dark:text-[#71717A]">{t.landing.featuresTitle[1]}</span>
+                            <span className="block">{t.landing.featuresTitle[1]}</span>
                         </h2>
-                        <p className="mt-4 text-sm sm:text-base text-[#6B6B66] dark:text-[#A1A1AA]">
+                        <p className="max-w-sm text-sm leading-relaxed text-[#5B5B5B] dark:text-[#A1A1AA]">
                             {t.landing.featuresSubtitle}
                         </p>
                     </div>
 
-                    <div className="mt-10 grid gap-4 sm:grid-cols-2">
-                        {featureCards.map((card) => {
+                    <div className="divide-y divide-black/[0.08] border-y border-black/[0.08] dark:divide-white/[0.1] dark:border-white/[0.1]">
+                        {featureCards.map((card, idx) => {
                             const Icon = card.icon;
                             return (
                                 <div
                                     key={card.title}
-                                    className="rounded-3xl border border-black/[0.06] bg-[#FAFAFA] p-6 sm:p-7 transition-colors hover:border-black/[0.12] dark:border-white/[0.08] dark:bg-[#161719] dark:hover:border-white/[0.15]"
+                                    className="group grid gap-3 py-6 transition-colors sm:grid-cols-[56px_minmax(0,1fr)_minmax(0,1.2fr)] sm:items-center sm:gap-6 sm:py-7"
                                 >
-                                    <div className="inline-flex h-9 w-9 items-center justify-center rounded-2xl border border-black/[0.07] bg-white text-[#191919] dark:border-white/[0.1] dark:bg-[#1E1F23] dark:text-[#F4F4F2]">
-                                        <Icon className="h-4 w-4" />
+                                    <div className="flex items-center gap-3 sm:block">
+                                        <span className="font-mono text-xs text-[#0EA874]">
+                                            {String(idx + 1).padStart(2, '0')}
+                                        </span>
                                     </div>
-                                    <h3 className="mt-4 text-base font-medium tracking-[-0.01em] text-[#191919] dark:text-[#F4F4F2]">
-                                        {card.title}
-                                    </h3>
-                                    <p className="mt-2 text-sm leading-relaxed text-[#6B6B66] dark:text-[#A1A1AA]">
+
+                                    <div className="flex items-center gap-3">
+                                        <Icon className="h-4 w-4 shrink-0 text-[#191919] transition-colors group-hover:text-[#0EA874] dark:text-[#F4F4F2]" />
+                                        <h3 className="text-[17px] font-medium tracking-[-0.015em] text-[#191919] dark:text-[#F4F4F2]">
+                                            {card.title}
+                                        </h3>
+                                    </div>
+
+                                    <p className="text-sm leading-relaxed text-[#5B5B5B] dark:text-[#A1A1AA]">
                                         {card.desc}
                                     </p>
                                 </div>
