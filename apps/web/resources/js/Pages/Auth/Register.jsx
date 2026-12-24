@@ -1,12 +1,14 @@
-import { useForm } from '@inertiajs/react';
+import { useForm, usePage } from '@inertiajs/react';
+import GoogleAuthButton from '../../Components/GoogleAuthButton';
 import AuthLayout from '../../Layouts/AuthLayout';
 import { useLocale } from '../../i18n/LocaleContext';
 
 const inputClasses =
     'w-full rounded-2xl border border-black/[0.08] bg-[#F8F8F8] px-4 py-3 text-base sm:text-sm text-[#191919] placeholder:text-[#8D8D8D] transition-colors focus:border-black/25 focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#111214] dark:text-[#F4F4F2] dark:placeholder:text-[#71717A] dark:focus:border-white/25 dark:focus:bg-[#1E1F23]';
 
-export default function Register() {
+export default function Register({ googleAuthEnabled = false }) {
     const { t } = useLocale();
+    const { flash } = usePage().props;
     const { data, setData, post, processing, errors } = useForm({
         name: '',
         email: '',
@@ -28,6 +30,14 @@ export default function Register() {
             switchHref="/login"
             switchLabel={t.auth.registerSwitch}
         >
+            {flash?.error && (
+                <div className="mb-4 rounded-2xl border border-rose-200/80 bg-rose-50/80 px-4 py-2.5 text-xs text-rose-700 dark:border-rose-500/30 dark:bg-rose-950/40 dark:text-rose-300">
+                    {flash.error}
+                </div>
+            )}
+
+            {googleAuthEnabled && <GoogleAuthButton />}
+
             <form onSubmit={submit} className="space-y-3.5">
                 <div>
                     <label
