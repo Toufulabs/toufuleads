@@ -40,8 +40,15 @@ class ExtensionController extends Controller
     public function download(): BinaryFileResponse
     {
         $extensionDir = realpath(base_path('../extension'));
-        abort_unless($extensionDir && is_dir($extensionDir), 404, 'Extension directory not found.');
-        abort_unless(class_exists(ZipArchive::class), 500, 'PHP Zip extension is unavailable.');
+        $staticZip = public_path('downloads/toufuleads-extension.zip');
+
+        if (! $extensionDir || ! is_dir($extensionDir) || ! class_exists(ZipArchive::class)) {
+            abort_unless(is_file($staticZip), 404, 'Extension archive not found.');
+
+            return response()->download($staticZip, 'toufuleads-extension.zip', [
+                'Content-Type' => 'application/zip',
+            ]);
+        }
 
         $tempDir = storage_path('app/private');
         File::ensureDirectoryExists($tempDir);
