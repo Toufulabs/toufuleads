@@ -660,51 +660,47 @@ export default function Landing() {
                 </div>
             </section>
 
-            {/* Section 4: Multi-Provider BYOK Logo Strip */}
-            <section className="px-4 py-12 sm:px-8 sm:py-16">
-                <div className="mx-auto max-w-5xl rounded-3xl border border-black/[0.06] bg-white px-6 py-8 sm:px-10 sm:py-10 shadow-[0_8px_30px_rgba(0,0,0,0.03)] dark:border-white/[0.08] dark:bg-[#141518]">
-                    <div className="mx-auto max-w-2xl text-center">
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.07] bg-[#F8F8F6] px-3 py-1 font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#5B5B5B] dark:border-white/[0.1] dark:bg-[#1E1F23] dark:text-[#A1A1AA]">
-                            <span className="h-1.5 w-1.5 rounded-full bg-[#0EA874]" />
-                            {t.landing.byokEyebrow}
-                        </span>
-                        <h3 className="mt-4 font-serif text-2xl sm:text-3xl font-normal tracking-[-0.02em] text-[#191919] dark:text-[#F4F4F2]">
+            {/* Section 4: Multi-Provider BYOK Editorial Strip */}
+            <section className="px-4 py-12 sm:px-8 sm:py-20">
+                <div className="mx-auto max-w-5xl">
+                    <div className="flex flex-col gap-3 pb-8 sm:flex-row sm:items-end sm:justify-between sm:pb-10">
+                        <h2 className="font-serif text-[clamp(28px,3.6vw,42px)] font-normal leading-[1.08] tracking-[-0.02em] text-[#191919] dark:text-[#F4F4F2]">
                             {t.landing.byokTitle}
-                        </h3>
-                        <p className="mt-2 text-xs sm:text-sm text-[#6B6B66] dark:text-[#A1A1AA]">
+                        </h2>
+                        <p className="max-w-sm text-sm leading-relaxed text-[#5B5B5B] dark:text-[#A1A1AA]">
                             {t.landing.byokSubtitle}
                         </p>
                     </div>
 
-                    <div className="mt-8 space-y-5">
-                        <div>
-                            <div className="mb-2.5 text-center font-mono text-[10px] uppercase tracking-[0.14em] text-[#8D8D8D] dark:text-[#71717A]">
+                    <div className="divide-y divide-black/[0.08] border-y border-black/[0.08] dark:divide-white/[0.1] dark:border-white/[0.1]">
+                        <div className="grid gap-3 py-5 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center sm:gap-6 sm:py-6">
+                            <span className="text-sm font-medium text-[#191919] dark:text-[#F4F4F2]">
                                 {t.landing.byokAiLabel}
-                            </div>
-                            <div className="flex flex-wrap items-center justify-center gap-2">
+                            </span>
+                            <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
                                 {BYOK_AI_LOGOS.map((item) => (
                                     <span
                                         key={item.id}
-                                        className="inline-flex items-center gap-2 rounded-full border border-black/[0.07] bg-[#FAFAFA] px-3.5 py-1.5 text-xs font-medium text-[#191919] dark:border-white/[0.09] dark:bg-[#1B1C20] dark:text-[#E4E4E7]"
+                                        className="inline-flex items-center gap-2 text-sm text-[#3F3F46] dark:text-[#D4D4D8]"
                                     >
-                                        <ProviderLogo id={item.id} kind="ai" className="h-3.5 w-3.5" />
+                                        <ProviderLogo id={item.id} kind="ai" className="h-4 w-4" />
                                         <span>{item.label}</span>
                                     </span>
                                 ))}
                             </div>
                         </div>
 
-                        <div>
-                            <div className="mb-2.5 text-center font-mono text-[10px] uppercase tracking-[0.14em] text-[#8D8D8D] dark:text-[#71717A]">
+                        <div className="grid gap-3 py-5 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center sm:gap-6 sm:py-6">
+                            <span className="text-sm font-medium text-[#191919] dark:text-[#F4F4F2]">
                                 {t.landing.byokSearchLabel}
-                            </div>
-                            <div className="flex flex-wrap items-center justify-center gap-2">
+                            </span>
+                            <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
                                 {BYOK_SEARCH_LOGOS.map((item) => (
                                     <span
                                         key={item.id}
-                                        className="inline-flex items-center gap-2 rounded-full border border-black/[0.07] bg-[#FAFAFA] px-3.5 py-1.5 text-xs font-medium text-[#191919] dark:border-white/[0.09] dark:bg-[#1B1C20] dark:text-[#E4E4E7]"
+                                        className="inline-flex items-center gap-2 text-sm text-[#3F3F46] dark:text-[#D4D4D8]"
                                     >
-                                        <ProviderLogo id={item.id} kind="search" className="h-3.5 w-3.5" />
+                                        <ProviderLogo id={item.id} kind="search" className="h-4 w-4" />
                                         <span>{item.label}</span>
                                     </span>
                                 ))}
