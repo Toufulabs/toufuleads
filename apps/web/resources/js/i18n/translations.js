@@ -67,22 +67,22 @@ export const translations = {
                 settings: 'Hubungkan API key AI & Web Search pilihan Anda sendiri, terenkripsi dan transparan.',
                 maps: 'Tarik ratusan bisnis lokal langsung dari Google Maps menggunakan ekstensi Chrome desktop.',
             },
-            featuresTitle: ['Bukan sekadar scraper.', 'Alur kerja yang utuh.'],
+            featuresTitle: ['Nggak perlu buang waktu.', 'Langsung chat WhatsApp.'],
             featuresSubtitle:
-                'Setiap fitur dirancang agar Anda lebih cepat masuk ke obrolan yang relevan.',
+                'Dari nyari nama sampai kirim pesan pertama, semua beres di satu tempat.',
             features: {
-                enrichTitle: 'Waterfall Contact Enrichment',
+                enrichTitle: 'Kontak beneran ketarik.',
                 enrichDesc:
-                    'Menelusuri link bio, Linktree, hingga halaman kontak resmi untuk menarik WhatsApp & email publik otomatis.',
-                tidyTitle: 'Tidy with AI & Edit Manual',
+                    'Otomatis telusuri link bio, Linktree, dan halaman kontak buat dapetin WA & email publik.',
+                tidyTitle: 'Nggak ada data sampah.',
                 tidyDesc:
-                    'Rapikan nama profil, kategori, dan catatan hasil scraping yang berantakan sesuai keyword pencarian Anda.',
-                outreachTitle: 'Outreach Personal & Queue',
+                    'Tidy with AI rapikan nama panjang dan bio berantakan—atau edit manual kapan saja.',
+                outreachTitle: 'Outreach tinggal klik.',
                 outreachDesc:
-                    'Atur profil penawaran saat onboarding, kunci template per database, dan proses prospek di Focus Queue.',
-                exportTitle: 'Export Multi-Format & Mobile',
+                    'Draft pesan AI sesuai penawaranmu, template terkunci per database, plus Focus Queue cepat.',
+                exportTitle: 'Export rapi, lanjut di HP.',
                 exportDesc:
-                    'Unduh laporan rapi dalam PDF, XLSX, CSV, atau JSON. Lanjut follow-up WhatsApp dengan nyaman dari HP.',
+                    'Unduh laporan PDF, XLSX, CSV, atau JSON. Follow-up WhatsApp tinggal tap dari HP.',
             },
             byokEyebrow: 'Bring Your Own Key (BYOK)',
             byokTitle: 'Bebas pilih engine AI & Web Search.',
@@ -650,22 +650,22 @@ export const translations = {
                 settings: 'Connect your own encrypted AI and Web Search API keys with live connection status.',
                 maps: 'Extract local businesses directly from Google Maps via the desktop Chrome extension.',
             },
-            featuresTitle: ['More than a scraper.', 'A complete lead workflow.'],
+            featuresTitle: ['Stop chasing dead leads.', 'Go straight to WhatsApp.'],
             featuresSubtitle:
-                'Built to take you from search prompt to real conversation faster.',
+                'Every step between finding a name and sending the first chat, handled in one tab.',
             features: {
-                enrichTitle: 'Waterfall Contact Enrichment',
+                enrichTitle: 'Contacts, actually found.',
                 enrichDesc:
-                    'Follows bio links, Linktree, and official contact pages to uncover public WhatsApp numbers and emails.',
-                tidyTitle: 'Tidy with AI & Manual Edit',
+                    'Auto-digs through bio links, Linktree, and contact pages for real WhatsApp numbers and emails.',
+                tidyTitle: 'Zero messy rows.',
                 tidyDesc:
-                    'Cleans messy scraped names, categories, and notes anchored to your campaign search keyword.',
-                outreachTitle: 'Personalized Outreach & Queue',
+                    'Tidy with AI strips junk titles and clutter—or edit any field manually in one click.',
+                outreachTitle: 'One-click outreach.',
                 outreachDesc:
-                    'Set your offer during onboarding, lock templates per database, and work through Focus Queue.',
-                exportTitle: 'Multi-Format Export & Mobile',
+                    'Tailored AI drafts, locked templates per database, and a Focus Queue built for fast follow-ups.',
+                exportTitle: 'Export & close on mobile.',
                 exportDesc:
-                    'Export clean PDF, XLSX, CSV, or JSON reports. Follow up effortlessly on WhatsApp from your phone.',
+                    'Download clean PDF, XLSX, CSV, or JSON sheets. Send WhatsApp replies straight from your phone.',
             },
             byokEyebrow: 'Bring Your Own Key (BYOK)',
             byokTitle: 'Your choice of AI & Web Search.',
